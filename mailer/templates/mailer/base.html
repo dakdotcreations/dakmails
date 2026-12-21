@@ -1,0 +1,21 @@
+<c-layout.base>
+    <div class="console">
+        <header>
+            <div class="wrap flex items-center justify-between gap-4">
+                <a class="brand" href="/"><i class="icon icon-mail"></i> DakDot Mail</a>
+                <a href="{% url 'accounts:profile' %}">Account ↗</a>
+            </div>
+            <nav class="wrap flex gap-5 overflow-x-auto">
+                <a href="/">Overview</a>
+                <a href="{% url 'mail:domains' %}">Domains</a>
+                <a href="{% url 'mail:applications' %}">Applications</a>
+                <a href="{% url 'mail:emails' %}">Emails</a>
+            </nav>
+        </header>
+        <main class="wrap grid gap-5 py-8">
+            <h1 class="text-2xl font-semibold tracking-tight">{{ title }}</h1>
+            {% for message in messages %}<p role="alert">{{ message }}</p>{% endfor %}
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+</c-layout.base>

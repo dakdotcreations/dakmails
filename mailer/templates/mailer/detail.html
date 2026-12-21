@@ -1,0 +1,24 @@
+{% extends 'mailer/base.html' %}
+{% block content %}
+<c-ui.card>
+    <h2>{{ item.subject }}</h2>
+    <p>{{ item.application }} · {{ item.pk }}</p>
+    <p>From {{ item.sender }} · Reply to {{ item.reply_to|default:"—" }}</p>
+    <p>To {{ item.to|join:", " }}</p>
+    <p>CC {{ item.cc|join:", "|default:"—" }} · BCC {{ item.bcc|join:", "|default:"—" }}</p>
+    <p>Created {{ item.created_at }} · Updated {{ item.updated_at }} UTC</p>
+    <p>{{ item.get_status_display }} · Attempts {{ item.attempts }} · {{ item.last_error }}</p>
+    {% if item.provider_id %}<p>Accepted by SES {{ item.sent_at }} UTC · {{ item.provider_id }}</p>{% endif %}
+    {% if item.status == 'failed' %}
+    <form method="post">{% csrf_token %}<button>Retry email</button></form>
+    {% elif item.status == 'unknown' %}<p>Verify acceptance with SES before submitting another message.</p>{% endif %}
+</c-ui.card>
+{% if item.text %}<c-ui.card><h2>Plain text</h2><pre class="whitespace-pre-wrap">{{ item.text }}</pre></c-ui.card>{% endif %}
+{% if item.html %}
+<c-ui.card>
+    <h2>HTML preview</h2>
+    <iframe class="h-96 w-full" title="Isolated email preview" sandbox="" referrerpolicy="no-referrer"
+        srcdoc="&lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'&quot;&gt;{{ item.html|force_escape }}"></iframe>
+</c-ui.card>
+{% endif %}
+{% endblock %}

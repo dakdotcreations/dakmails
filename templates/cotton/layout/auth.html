@@ -1,0 +1,82 @@
+<c-layout.base>
+    <nav class="sticky top-0 z-50 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <a href="/" class="text-xl font-bold text-slate-900 dark:text-white">
+                    YourApp
+                </a>
+                
+                <div class="flex items-center gap-4">
+                    {% if user.is_authenticated %}
+                        <div class="hidden sm:flex items-center gap-2 text-sm">
+                            <span class="text-slate-600 dark:text-slate-400">{{ user.email }}</span>
+                            <div class="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white text-xs font-bold">
+                                {{ user.email|first|upper }}
+                            </div>
+                        </div>
+                        <a href="{% url 'account_logout' %}" class="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">
+                            Sign out
+                        </a>
+                    {% else %}
+                        <a href="{% url 'account_login' %}" class="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">
+                            Sign in
+                        </a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Messages -->
+    {% if messages %}
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4">
+            {% for message in messages %}
+                <div class="rounded-lg {% if message.tags %}bg-{{ message.tags }}-50 border border-{{ message.tags }}-200 text-{{ message.tags }}-800{% else %}bg-blue-50 border border-blue-200 text-blue-800{% endif %} p-4 mb-4 dark:bg-opacity-20" role="alert">
+                    <div class="flex gap-3">
+                        <div class="flex-1">{{ message }}</div>
+                        <button class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300" onclick="this.parentElement.parentElement.remove()">
+                            ✕
+                        </button>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+    {% endif %}
+ 
+    <!-- Main Content -->
+    <main class="py-12">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            {% block content %}{% endblock %}
+            {{ slot }}
+        </div>
+    </main>
+ 
+    <!-- Footer -->
+    <footer class="border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 mt-16">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div>
+                    <h3 class="font-semibold text-slate-900 dark:text-white mb-4">YourApp</h3>
+                    <p class="text-sm text-slate-600 dark:text-slate-400">Managing your account securely.</p>
+                </div>
+                <div>
+                    <h4 class="font-semibold text-slate-900 dark:text-white mb-4">Product</h4>
+                    <ul class="space-y-2 text-sm text-slate-600 dark:text-slate-400">
+                        <li><a href="#" class="hover:text-slate-900 dark:hover:text-white transition">Home</a></li>
+                        <li><a href="#" class="hover:text-slate-900 dark:hover:text-white transition">Documentation</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <h4 class="font-semibold text-slate-900 dark:text-white mb-4">Legal</h4>
+                    <ul class="space-y-2 text-sm text-slate-600 dark:text-slate-400">
+                        <li><a href="#" class="hover:text-slate-900 dark:hover:text-white transition">Privacy</a></li>
+                        <li><a href="#" class="hover:text-slate-900 dark:hover:text-white transition">Terms</a></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="border-t border-slate-200 dark:border-slate-700 mt-8 pt-8 text-center text-sm text-slate-600 dark:text-slate-400">
+                <p>&copy; 2024 YourApp. All rights reserved.</p>
+            </div>
+        </div>
+    </footer>
+</c-layout.base>

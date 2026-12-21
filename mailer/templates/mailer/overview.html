@@ -1,0 +1,16 @@
+{% extends 'mailer/base.html' %}
+{% block content %}
+<div class="grid grid-cols-2 gap-3 md:grid-cols-5">
+    {% for label, value in totals.items %}
+    <a href="{% url 'mail:emails' %}{% if label != 'Total' %}?status={{ label|lower }}{% endif %}">
+        <c-ui.card>
+            <span class="text-muted">{{ label }}</span>
+            <strong class="block text-3xl tabular-nums">{{ value }}</strong>
+        </c-ui.card>
+    </a>
+    {% endfor %}
+</div>
+<p class="text-muted">Sent means SES accepted the message. Review unknown outcomes before sending again.</p>
+<h2>Recent emails</h2>
+{% include 'mailer/list.html' %}
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends 'mailer/base.html' %}
+{% block content %}
+<a class="primary" href="{% url 'mail:application' %}">New application</a>
+{% for app in apps %}
+<c-ui.card>
+    <h2><a href="{% url 'mail:application' app.pk %}">{{ app.name }} →</a></h2>
+    <p>{{ app.active|yesno:"Active,Disabled" }} · {{ app.domains.all|join:", "|default:"No assigned domains" }}</p>
+    <p class="text-muted">{{ app.description }}</p>
+</c-ui.card>
+{% empty %}<p>Register an application to issue its first key.</p>{% endfor %}
+{% endblock %}

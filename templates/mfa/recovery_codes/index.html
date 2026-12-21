@@ -1,0 +1,40 @@
+{% load i18n %}
+
+<c-layout.auth>
+    <main class="mx-auto max-w-md px-4 py-12">
+        <c-ui.card>
+            <div class="mb-8">
+                <h1 class="text-2xl font-bold text-slate-900">{% trans "Recovery Codes" %}</h1>
+                <p class="mt-1 text-slate-600">
+                    {% trans "Store these codes somewhere safe. Each code can only be used once to sign in if you lose access to your other authentication methods." %}
+                </p>
+            </div>
+
+            {% if unused_codes %}
+                <ul class="grid grid-cols-2 gap-2 font-mono text-sm bg-slate-100 rounded-lg p-4 mb-6">
+                    {% for code in unused_codes %}
+                        <li>{{ code }}</li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p class="text-slate-600 mb-6">{% trans "You don't have any unused recovery codes." %}</p>
+            {% endif %}
+
+            <div class="flex flex-wrap gap-3">
+                {% if can_download_codes %}
+                    <a href="{% url 'mfa_download_recovery_codes' %}">
+                        <c-ui.button variant="subtle">{% trans "Download" %}</c-ui.button>
+                    </a>
+                {% endif %}
+                {% if can_generate_codes %}
+                    <a href="{% url 'mfa_generate_recovery_codes' %}">
+                        <c-ui.button variant="primary">{% trans "Generate New Codes" %}</c-ui.button>
+                    </a>
+                {% endif %}
+                <a href="{% url 'mfa_index' %}">
+                    <c-ui.button variant="text">{% trans "Back" %}</c-ui.button>
+                </a>
+            </div>
+        </c-ui.card>
+    </main>
+</c-layout.auth>

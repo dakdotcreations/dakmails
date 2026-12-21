@@ -1,0 +1,10 @@
+{% extends 'mailer/base.html' %}
+{% block content %}
+<form class="bar">{{ form.as_div }}<button class="primary">Filter</button><a href="?">Reset</a></form>
+{% include 'mailer/list.html' %}
+<div class="bar">
+    {% if items.has_previous %}<a href="{% querystring page=items.previous_page_number %}">Previous</a>{% endif %}
+    Page {{ items.number }} of {{ items.paginator.num_pages }}
+    {% if items.has_next %}<a href="{% querystring page=items.next_page_number %}">Next</a>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,236 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from datetime import timedelta
+from unittest.mock import Mock, patch
+
+from azure.core.exceptions import AzureError
+from botocore.exceptions import ClientError, ReadTimeoutError
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.db import connections
+from django.test import TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
+from django.utils import timezone
+
+from . import processing, ses
+from .models import ApiKey, Application, Domain, Email
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, EMAIL_MAX_RETRIES=1)
+class MailTests(TestCase):
+    def setUp(self):
+        self.app = Application.objects.create(name='Scholar')
+        self.domain = Domain.objects.create(name='school.org', verified=True)
+        self.app.domains.add(self.domain)
+        self.token = ApiKey.issue(self.app)
+        self.auth = {'HTTP_AUTHORIZATION': 'Bearer ' + self.token}
+        self.payload = {'from': 'School <info@school.org>', 'to': ['a@example.com'],
+                        'subject': 'Hello', 'text': 'Hi', 'html': '<script>alert(1)</script>'}
+        queue = patch('mailer.processing.queue')
+        self.queue = queue.start().return_value
+        self.addCleanup(queue.stop)
+        service = patch('mailer.ses.client')
+        self.ses = service.start().return_value
+        self.addCleanup(service.stop)
+        self.ses.get_email_identity.return_value = {'VerifiedForSendingStatus': True}
+        self.ses.send_email.return_value = {'MessageId': 'ses-1'}
+
+    def submit(self, **changes):
+        return self.client.post('/api/v1/emails', self.payload | changes,
+                                content_type='application/json', **self.auth)
+
+    def create(self):
+        result = self.submit()
+        self.assertEqual(result.status_code, 202, result.content)
+        return Email.objects.get()
+
+    def login(self):
+        user = get_user_model().objects.create(email='staff@example.com', is_staff=True)
+        self.client.force_login(user, backend='django.contrib.auth.backends.ModelBackend')
+
+    def test_authentication(self):
+        self.assertEqual(self.client.get('/api/v1/emails').status_code, 405)
+        self.assertEqual(self.client.post('/api/v1/emails').status_code, 401)
+        self.app.active = False
+        self.app.save()
+        self.assertEqual(self.submit().status_code, 401)
+        self.app.active = True
+        self.app.save()
+        self.app.keys.update(revoked_at=timezone.now())
+        self.assertEqual(self.submit().status_code, 401)
+
+    def test_idempotency_and_isolation(self):
+        self.auth['HTTP_IDEMPOTENCY_KEY'] = 'unique'
+        item = self.create()
+        self.assertEqual(self.submit().json()['id'], str(item.pk))
+        self.queue.send_message.assert_called_once_with(str(item.pk), time_to_live=-1)
+        self.assertEqual(self.submit(subject='Changed').status_code, 409)
+        path = f'/api/v1/emails/{item.pk}'
+        self.assertEqual(self.client.get(path, **self.auth).json()['status'], 'queued')
+        other = Application.objects.create(name='Other')
+        self.assertEqual(self.client.get(path, HTTP_AUTHORIZATION='Bearer ' + ApiKey.issue(other)).status_code, 404)
+        self.assertIsNotNone(self.app.keys.get().last_used)
+
+    def test_validation(self):
+        for change in [{'cc': ['bad']}, {'to': []}, {'subject': 'A\nCc: attack'},
+                       {'from': 'X\r\n <a@school.org>'}, {'html': '', 'text': ''},
+                       {'bcc': ['a@example.org'] * 50}, {'reply_to': 'x'}, {'to': ['bad']}]:
+            with self.subTest(change=change):
+                self.assertEqual(self.submit(**change).status_code, 422)
+        self.assertFalse(Email.objects.exists())
+
+    def test_large_body(self):
+        self.assertEqual(self.submit(text='a' * 1048576).status_code, 413)
+
+    def test_admin_controls(self):
+        self.assertTemplateUsed(self.client.get('/accounts/signup/'), 'account/signup_closed.html')
+        self.login()
+        self.client.post('/domains/', {'action': 'add', 'name': 'HELLO.ORG'})
+        domain = Domain.objects.get(name='hello.org')
+        self.ses.create_email_identity.assert_called_once_with(EmailIdentity='hello.org')
+        self.client.post('/domains/', {'action': 'toggle', 'id': domain.pk})
+        domain.refresh_from_db()
+        self.assertFalse(domain.enabled)
+        self.client.post('/domains/', {'action': 'remove', 'id': domain.pk})
+        self.ses.delete_email_identity.assert_called_once_with(EmailIdentity='hello.org')
+        self.assertFalse(Domain.objects.filter(pk=domain.pk).exists())
+
+    def test_domains(self):
+        Domain.objects.create(name='other.org', verified=True)
+        self.assertEqual(self.submit(**{'from': 'a@other.org'}).status_code, 403)
+        for verified, enabled in [(False, True), (True, False)]:
+            Domain.objects.filter(pk=self.domain.pk).update(verified=verified, enabled=enabled)
+            self.assertEqual(self.submit().status_code, 403)
+
+    def test_multipart_and_duplicate(self):
+        item = self.create()
+        msg = Mock(content=str(item.pk))
+        self.queue.receive_message.side_effect = [msg, msg, None]
+        call_command('process_email_queue')
+        self.assertEqual(self.queue.delete_message.call_count, 2)
+        self.ses.send_email.assert_called_once()
+        body = self.ses.send_email.call_args.kwargs['Content']['Simple']['Body']
+        self.assertEqual(set(body), {'Text', 'Html'})
+        item.refresh_from_db()
+        self.assertEqual((item.status, item.provider_id, item.attempts), ('sent', 'ses-1', 1))
+
+    def test_authorization_rechecked(self):
+        item = self.create()
+        self.ses.get_email_identity.return_value = {'VerifiedForSendingStatus': False}
+        processing.process(item.pk)
+        self.ses.send_email.assert_not_called()
+        self.domain.refresh_from_db()
+        self.assertFalse(self.domain.verified)
+
+    def test_retry(self):
+        item = self.create()
+        self.ses.send_email.side_effect = ClientError({'Error': {'Code': 'TooManyRequestsException'}}, 'SendEmail')
+        self.assertEqual(processing.process(item.pk), 15)
+        self.assertGreater(processing.process(item.pk), 0)
+        Email.objects.update(due=None)
+        self.assertEqual(processing.process(item.pk), 0)
+        self.assertEqual(Email.objects.get().status, 'failed')
+        self.login()
+        self.client.post(f'/emails/{item.pk}/')
+        self.assertEqual(Email.objects.get().status, 'queued')
+
+    def test_login(self):
+        get_user_model().objects.create_superuser('admin@example.org', 'test-login-only')
+        response = self.client.post('/accounts/login/', {
+            'login': 'admin@example.org', 'password': 'test-login-only',
+        })
+        self.assertRedirects(response, '/')
+
+    def test_bounded_batch(self):
+        self.submit(**{'from': 'a@school.org', 'to': 'user@example.org', 'html': ''})
+        self.queue.receive_message.return_value = Mock(content=str(Email.objects.get().pk))
+        processing.drain(1)
+        self.assertEqual(self.queue.receive_message.call_count, 1)
+        body = self.ses.send_email.call_args.kwargs['Content']['Simple']['Body']
+        self.assertEqual(set(body), {'Text'})
+
+    def test_permanent(self):
+        item = self.create()
+        self.ses.send_email.side_effect = ClientError({'Error': {'Code': 'MessageRejected'}}, 'SendEmail')
+        self.assertEqual(processing.process(item.pk), 0)
+        self.assertEqual(Email.objects.get().status, 'failed')
+
+    def test_timeout(self):
+        item = self.create()
+        self.ses.send_email.side_effect = ReadTimeoutError(endpoint_url='https://example.org')
+        processing.process(item.pk)
+        processing.process(item.pk)
+        self.assertEqual(Email.objects.get().status, 'unknown')
+        self.ses.send_email.assert_called_once()
+
+    def test_recovery(self):
+        self.queue.send_message.side_effect = AzureError("offline")
+        item = self.create()
+        self.assertEqual(item.status, 'pending')
+        self.queue.send_message.side_effect = None
+        call_command('process_email_queue', recover_only=True)
+        self.assertEqual(Email.objects.get().status, 'queued')
+        Email.objects.update(status='processing')
+        self.assertGreater(processing.process(item.pk), 0)
+        Email.objects.update(updated_at=timezone.now() - timedelta(minutes=5))
+        processing.recover(1)
+        self.assertEqual(Email.objects.get().status, 'unknown')
+        self.ses.send_email.assert_not_called()
+
+    def test_dashboard(self):
+        item = self.create()
+        self.assertEqual(self.client.get('/').status_code, 302)
+        self.assertEqual(self.client.get('/accounts/login/').status_code, 200)
+        self.login()
+        for path in ['/', '/domains/', '/applications/', '/applications/new/',
+                     f'/applications/{self.app.pk}/', '/emails/?status=queued', '/accounts/profile/']:
+            self.assertEqual(self.client.get(path).status_code, 200)
+        detail = self.client.get(f'/emails/{item.pk}/')
+        self.assertContains(detail, 'sandbox=""')
+        self.assertNotContains(detail, self.payload['html'])
+        self.assertContains(detail, '&lt;script&gt;')
+        path = f'/applications/{self.app.pk}/'
+        result = self.client.post(path, {'action': 'issue'})
+        token = result.context['token']
+        self.assertContains(result, token)
+        self.assertNotContains(self.client.get(path), token)
+
+    def test_identity(self):
+        self.ses.get_email_identity.return_value = {
+            'DkimAttributes': {'Tokens': ['abc'], 'SigningHostedZone': 'dkim.example.com'}}
+        ses.refresh(self.domain, create=True)
+        self.assertEqual(self.domain.records, [['abc._domainkey.school.org', 'abc.dkim.example.com']])
+        self.assertFalse(self.domain.verified)
+
+
+class ConcurrentTests(TransactionTestCase):
+    @skipUnlessDBFeature('has_select_for_update')
+    def test_second_worker_cannot_send_while_first_is_sending(self):
+        app = Application.objects.create(name='Scholar')
+        domain = Domain.objects.create(name='school.org', verified=True)
+        app.domains.add(domain)
+        item = Email.objects.create(application=app, domain=domain, status='queued',
+                                    sender='a@school.org', to=['user@example.org'], subject='hello')
+        started, finish = Event(), Event()
+
+        def deliver(item):
+            started.set()
+            finish.wait(5)
+            return 'accepted'
+
+        def worker():
+            try:
+                return processing.process(item.pk)
+            finally:
+                connections.close_all()
+
+        with patch.object(ses, 'refresh', return_value=True), patch.object(
+            ses, 'send', side_effect=deliver
+        ) as send, ThreadPoolExecutor(1) as pool:
+            first = pool.submit(worker)
+            self.assertTrue(started.wait(5))
+            try:
+                self.assertGreater(processing.process(item.pk), 0)
+            finally:
+                finish.set()
+            self.assertEqual(first.result(), 0)
+            send.assert_called_once()

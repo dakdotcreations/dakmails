@@ -1,0 +1,27 @@
+{% extends 'mailer/base.html' %}
+{% block content %}
+{% if token %}
+<c-ui.card><h2>Copy this key now. It will only appear once.</h2><code>{{ token }}</code></c-ui.card>
+{% endif %}
+<c-ui.card>
+    <form method="post" class="grid gap-4">{% csrf_token %}
+        {{ form.as_div }}
+        <button class="primary">Save application</button>
+    </form>
+</c-ui.card>
+{% if app %}
+<h2>API keys</h2>
+<p class="text-muted">Application ID · {{ app.pk }}</p>
+<form method="post">{% csrf_token %}<button name="action" value="issue">Generate key</button></form>
+{% for key in app.keys.all %}
+<c-ui.card>
+    <form method="post" class="bar">{% csrf_token %}
+        <code>{{ key.prefix }}…</code>
+        Created {{ key.created_at }} · Last used {{ key.last_used|default:"Never" }}
+        <input type="hidden" name="key" value="{{ key.pk }}">
+        {% if key.revoked_at %}Revoked{% else %}<button name="action" value="revoke">Revoke</button>{% endif %}
+    </form>
+</c-ui.card>
+{% endfor %}
+{% endif %}
+{% endblock %}

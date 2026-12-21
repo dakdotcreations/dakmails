@@ -1,0 +1,42 @@
+{% load i18n %}
+
+<c-layout.auth>
+    <main class="mx-auto max-w-md px-4 py-12">
+        <c-ui.card>
+            <div class="mb-8">
+                <h1 class="text-2xl font-bold text-slate-900">{% trans "Set Up Authenticator App" %}</h1>
+                <p class="mt-1 text-slate-600">
+                    {% trans "Scan the QR code below with your authenticator app (Google Authenticator, Authy, 1Password, etc.), then enter the generated code to confirm." %}
+                </p>
+            </div>
+
+            <div class="flex justify-center mb-6">
+                <img src="{{ totp_svg_data_uri }}" alt="{% trans 'TOTP QR code' %}" class="w-48 h-48">
+            </div>
+
+            <p class="text-sm text-slate-600 mb-6 break-all">
+                {% trans "Can't scan the code? Enter this text instead:" %}
+                <code class="block mt-1 p-2 bg-slate-100 rounded">{{ form.secret }}</code>
+            </p>
+
+            <form method="post" action="{% url 'mfa_activate_totp' %}" class="grid gap-4">
+                {% csrf_token %}
+                <c-ui.field>
+                    <c-ui.label for="{{ form.code.id_for_label }}">
+                        {{ form.code.label }}
+                    </c-ui.label>
+                    <c-ui.input type="text" name="{{ form.code.name }}" id="{{ form.code.id_for_label }}" autocomplete="one-time-code" required />
+                    {% if form.code.errors %}
+                        <c-ui.error>{{ form.code.errors.0 }}</c-ui.error>
+                    {% endif %}
+                </c-ui.field>
+
+                <c-ui.button variant="primary" type="submit">{% trans "Activate" %}</c-ui.button>
+            </form>
+
+            <a href="{% url 'mfa_index' %}">
+                <c-ui.button variant="text">{% trans "Cancel" %}</c-ui.button>
+            </a>
+        </c-ui.card>
+    </main>
+</c-layout.auth>

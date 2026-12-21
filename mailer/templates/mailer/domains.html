@@ -1,0 +1,27 @@
+{% extends 'mailer/base.html' %}
+{% block content %}
+<c-ui.card>
+    <form method="post" class="bar">{% csrf_token %}
+        {{ form.as_div }}
+        <button class="primary" name="action" value="add">Add domain</button>
+    </form>
+</c-ui.card>
+{% for domain in domains %}
+<c-ui.card>
+    <h2>{{ domain.name }}</h2>
+    <p>{{ domain.enabled|yesno:"Enabled,Disabled" }} · {{ domain.verification }} · Checked {{ domain.checked_at }} UTC</p>
+    <details class="my-4">
+        <summary>DNS verification records</summary>
+        {% for name,target in domain.records %}
+        <p class="py-2 font-mono">CNAME {{ name }} → {{ target }}</p>
+        {% empty %}No Easy DKIM records returned by SES.{% endfor %}
+    </details>
+    <form method="post" class="bar">{% csrf_token %}
+        <input type="hidden" name="id" value="{{ domain.pk }}">
+        <button name="action" value="refresh">Refresh status</button>
+        <button name="action" value="toggle">{{ domain.enabled|yesno:"Disable,Enable" }}</button>
+        <button name="action" value="remove" onclick="return confirm('Delete this identity from SES and remove all assignments?')">Remove</button>
+    </form>
+</c-ui.card>
+{% empty %}<p>Add your first sending domain to get DNS instructions.</p>{% endfor %}
+{% endblock %}

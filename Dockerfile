@@ -1,0 +1,22 @@
+FROM node:24-bookworm-slim AS assets
+WORKDIR /app
+RUN npm install -g pnpm@12.23.0
+COPY static/package.json static/pnpm-lock.yaml static/
+RUN pnpm --dir static install --frozen-lockfile
+COPY . .
+RUN pnpm --dir static build
+
+FROM python:3.14-slim-bookworm
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+COPY pyproject.toml uv.lock .python-version ./
+RUN uv sync --frozen --no-dev --no-install-project
+COPY . .
+COPY --from=assets /app/static/dist static/dist
+RUN SECRET_KEY=build-only ALLOWED_HOSTS=localhost DATABASE_URL=sqlite:///:memory: \
+    .venv/bin/python manage.py collectstatic --noinput && useradd -m dakdot
+ENV UV_FROZEN=1 UV_NO_SYNC=1
+USER dakdot
+EXPOSE 8000
+CMD [".venv/bin/gunicorn", "scaffold.wsgi:application", "--bind=0.0.0.0:8000", "--workers=2", "--timeout=60"]

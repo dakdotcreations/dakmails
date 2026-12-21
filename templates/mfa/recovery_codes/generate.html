@@ -1,0 +1,30 @@
+{% load i18n %}
+
+<c-layout.auth>
+    <main class="mx-auto max-w-md px-4 py-12">
+        <c-ui.card>
+            <div class="mb-8">
+                <h1 class="text-2xl font-bold text-slate-900">{% trans "Generate Recovery Codes" %}</h1>
+                <p class="mt-1 text-slate-600">
+                    {% if unused_code_count %}
+                        {% blocktrans count count=unused_code_count %}You currently have {{ count }} unused recovery code. Generating new codes will invalidate the existing ones.{% plural %}You currently have {{ count }} unused recovery codes. Generating new codes will invalidate the existing ones.{% endblocktrans %}
+                    {% else %}
+                        {% trans "Recovery codes let you sign in if you lose access to your authenticator app or passkey." %}
+                    {% endif %}
+                </p>
+            </div>
+
+            {% if form.non_field_errors %}
+                <c-ui.error>{{ form.non_field_errors.0 }}</c-ui.error>
+            {% endif %}
+
+            <form method="post" action="{% url 'mfa_generate_recovery_codes' %}" class="flex gap-3">
+                {% csrf_token %}
+                <c-ui.button variant="primary" type="submit">{% trans "Generate Codes" %}</c-ui.button>
+                <a href="{% url 'mfa_index' %}">
+                    <c-ui.button variant="text">{% trans "Cancel" %}</c-ui.button>
+                </a>
+            </form>
+        </c-ui.card>
+    </main>
+</c-layout.auth>

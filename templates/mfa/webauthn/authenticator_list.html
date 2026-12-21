@@ -1,0 +1,40 @@
+{% load i18n %}
+
+<c-layout.auth>
+    <main class="mx-auto max-w-2xl px-4 py-12">
+        <c-ui.card>
+            <div class="mb-8 flex items-center justify-between gap-4">
+                <div>
+                    <h1 class="text-2xl font-bold text-slate-900">{% trans "Passkeys & Security Keys" %}</h1>
+                    <p class="mt-1 text-slate-600">{% trans "Manage the passkeys and security keys registered to your account." %}</p>
+                </div>
+                <a href="{% url 'mfa_add_webauthn' %}">
+                    <c-ui.button variant="primary">{% trans "Add" %}</c-ui.button>
+                </a>
+            </div>
+
+            <ul class="divide-y divide-slate-200">
+                {% for authenticator in authenticators %}
+                <li class="py-4 flex items-center justify-between gap-4">
+                    <div>
+                        <p class="font-medium text-slate-900">{{ authenticator.instance.name|default:"Unnamed" }}</p>
+                        <p class="text-sm text-slate-600">{% blocktrans with date=authenticator.instance.created_at|date %}Added {{ date }}{% endblocktrans %}</p>
+                    </div>
+                    <form method="post" action="{% url 'mfa_remove_webauthn' authenticator.instance.pk %}">
+                        {% csrf_token %}
+                        <c-ui.button variant="danger" type="submit">{% trans "Remove" %}</c-ui.button>
+                    </form>
+                </li>
+                {% empty %}
+                <li class="py-4 text-slate-600">{% trans "No passkeys registered yet." %}</li>
+                {% endfor %}
+            </ul>
+
+            <div class="mt-8 border-t border-slate-200 pt-6">
+                <a href="{% url 'mfa_index' %}">
+                    <c-ui.button variant="text">{% trans "Back" %}</c-ui.button>
+                </a>
+            </div>
+        </c-ui.card>
+    </main>
+</c-layout.auth>
