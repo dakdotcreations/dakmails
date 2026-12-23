@@ -1,0 +1,44 @@
+/* Bundle the Lucide SVGs into CSS so the dashboard needs no cross-origin font.
+   Mask the pseudo-element only, preserving the background on icon tiles. */
+i[class*="icon-"]::before {
+    content: "";
+    display: inline-block;
+    vertical-align: -0.125em;
+    width: 1em;
+    height: 1em;
+    background-color: currentColor;
+    mask: var(--lucide) center / contain no-repeat;
+}
+
+.icon-arrow-left { --lucide: url("../node_modules/lucide-static/icons/arrow-left.svg?inline"); }
+.icon-arrow-right { --lucide: url("../node_modules/lucide-static/icons/arrow-right.svg?inline"); }
+.icon-arrow-up-right { --lucide: url("../node_modules/lucide-static/icons/arrow-up-right.svg?inline"); }
+.icon-blocks { --lucide: url("../node_modules/lucide-static/icons/blocks.svg?inline"); }
+.icon-book-open { --lucide: url("../node_modules/lucide-static/icons/book-open.svg?inline"); }
+.icon-check-check { --lucide: url("../node_modules/lucide-static/icons/check-check.svg?inline"); }
+.icon-chevron-right { --lucide: url("../node_modules/lucide-static/icons/chevron-right.svg?inline"); }
+.icon-circle-check { --lucide: url("../node_modules/lucide-static/icons/circle-check.svg?inline"); }
+.icon-circle-help { --lucide: url("../node_modules/lucide-static/icons/circle-help.svg?inline"); }
+.icon-circle-x { --lucide: url("../node_modules/lucide-static/icons/circle-x.svg?inline"); }
+.icon-clock-3 { --lucide: url("../node_modules/lucide-static/icons/clock-3.svg?inline"); }
+.icon-copy { --lucide: url("../node_modules/lucide-static/icons/copy.svg?inline"); }
+.icon-eye { --lucide: url("../node_modules/lucide-static/icons/eye.svg?inline"); }
+.icon-eye-off { --lucide: url("../node_modules/lucide-static/icons/eye-off.svg?inline"); }
+.icon-fingerprint { --lucide: url("../node_modules/lucide-static/icons/fingerprint.svg?inline"); }
+.icon-globe { --lucide: url("../node_modules/lucide-static/icons/globe.svg?inline"); }
+.icon-inbox { --lucide: url("../node_modules/lucide-static/icons/inbox.svg?inline"); }
+.icon-key-round { --lucide: url("../node_modules/lucide-static/icons/key-round.svg?inline"); }
+.icon-layers { --lucide: url("../node_modules/lucide-static/icons/layers.svg?inline"); }
+.icon-layout-dashboard { --lucide: url("../node_modules/lucide-static/icons/layout-dashboard.svg?inline"); }
+.icon-list-filter { --lucide: url("../node_modules/lucide-static/icons/list-filter.svg?inline"); }
+.icon-lock-keyhole { --lucide: url("../node_modules/lucide-static/icons/lock-keyhole.svg?inline"); }
+.icon-log-out { --lucide: url("../node_modules/lucide-static/icons/log-out.svg?inline"); }
+.icon-mail { --lucide: url("../node_modules/lucide-static/icons/mail.svg?inline"); }
+.icon-menu { --lucide: url("../node_modules/lucide-static/icons/menu.svg?inline"); }
+.icon-plus { --lucide: url("../node_modules/lucide-static/icons/plus.svg?inline"); }
+.icon-refresh-cw { --lucide: url("../node_modules/lucide-static/icons/refresh-cw.svg?inline"); }
+.icon-search { --lucide: url("../node_modules/lucide-static/icons/search.svg?inline"); }
+.icon-shield-check { --lucide: url("../node_modules/lucide-static/icons/shield-check.svg?inline"); }
+.icon-smartphone { --lucide: url("../node_modules/lucide-static/icons/smartphone.svg?inline"); }
+.icon-trash-2 { --lucide: url("../node_modules/lucide-static/icons/trash-2.svg?inline"); }
+.icon-user-round { --lucide: url("../node_modules/lucide-static/icons/user-round.svg?inline"); }
