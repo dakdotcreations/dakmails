@@ -1,71 +1,57 @@
-"""Durable publication and bounded, at-most-one active sender per record."""
+"""PostgreSQL owns the queue. Notifications only reduce wake-up latency."""
 from datetime import timedelta
-from uuid import UUID
 
-from azure.core.exceptions import AzureError
-from azure.storage.queue import QueueClient
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from . import ses
 from .models import Email
 
 S = Email.Status
-VISIBILITY = 120
-QUEUE_ERRORS = (AzureError, ValueError, KeyError, TypeError)
+CLAIM_TIMEOUT = 120
 
 
-def queue():
-    return QueueClient.from_connection_string(
-        settings.AZURE_STORAGE_CONNECTION_STRING, settings.AZURE_EMAIL_QUEUE,
-        retry_total=0, connection_timeout=3, read_timeout=8,
-    )
-
-
-@transaction.atomic
-def publish(pk):
-    # Hold the row until commit so a fast consumer cannot discard a pending ID.
-    item = Email.objects.select_for_update().get(pk=pk)
-    if item.status == S.PENDING:
-        try:
-            queue().send_message(str(pk), time_to_live=-1)
-        except QUEUE_ERRORS:
-            item.last_error = 'Queue publication deferred'
-        else:
-            item.status = S.QUEUED
-            item.last_error = ''
-        item.save(update_fields=['status', 'last_error', 'updated_at'])
-    return item
+def notify_worker():
+    # PostgreSQL releases NOTIFY at commit. No credentials or message data.
+    if connection.vendor == 'postgresql':
+        with connection.cursor() as cursor:
+            cursor.execute('NOTIFY dakdot_mail')
 
 
 def recover(limit):
     now = timezone.now()
-    Email.objects.filter(status=S.PROCESSING, updated_at__lt=now - timedelta(
-        seconds=VISIBILITY)).update(status=S.UNKNOWN, updated_at=now,
-                                    last_error='Worker interrupted during send')
-    pending = Email.objects.filter(status=S.PENDING).order_by('updated_at')
-    for pk in list(pending.values_list('pk', flat=True)[:limit]):
-        publish(pk)
-
-
-def process(pk):
-    """Return visibility delay in seconds or zero to acknowledge."""
-    now = timezone.now()
+    Email.objects.filter(
+        status=S.PROCESSING, updated_at__lt=now - timedelta(seconds=CLAIM_TIMEOUT),
+    ).update(status=S.UNKNOWN, updated_at=now, last_error='Worker interrupted during send')
+    # Rescue pending records left by the old external publisher.
     with transaction.atomic():
-        item = Email.objects.select_for_update().filter(pk=pk).first()
-        if not item or item.status in (S.SENT, S.UNKNOWN, S.FAILED):
-            return 0
-        if item.status != S.QUEUED:
-            return VISIBILITY
-        if item.due and item.due > now:
-            return max(1, int((item.due - now).total_seconds()) + 1)
+        pending = Email.objects.select_for_update(skip_locked=True).filter(
+            status=S.PENDING,
+        ).order_by('created_at')
+        ids = list(pending.values_list('pk', flat=True)[:limit])
+        if ids:
+            Email.objects.filter(pk__in=ids).update(status=S.QUEUED, updated_at=now, last_error='')
+            notify_worker()
+
+
+def process(pk=None):
+    """Claim one available row, then release its lock before network I/O."""
+    with transaction.atomic():
+        ready = Email.objects.select_for_update(skip_locked=True).filter(
+            Q(due=None) | Q(due__lte=timezone.now()), status=S.QUEUED,
+        )
+        if pk is not None:
+            ready = ready.filter(pk=pk)
+        item = ready.order_by('created_at', 'pk').first()
+        if not item:
+            return False
         item.status = S.PROCESSING
         item.attempts += 1
         item.save(update_fields=['status', 'attempts', 'updated_at'])
 
     sending = False
-    delay = 0
     item.last_error = ''
     item.due = None
     try:
@@ -89,26 +75,17 @@ def process(pk):
         else:
             item.status = S.UNKNOWN if outcome == 'unknown' else S.FAILED
     # Never overwrite a review decision or a recovered stale claim.
-    Email.objects.filter(pk=pk, status=S.PROCESSING, attempts=item.attempts).update(
+    Email.objects.filter(pk=item.pk, status=S.PROCESSING, attempts=item.attempts).update(
         status=item.status, last_error=item.last_error, provider_id=item.provider_id,
         retries=item.retries, due=item.due, updated_at=timezone.now(), sent_at=item.sent_at,
     )
-    return delay
+    return True
 
 
-def drain(limit):
-    client = queue()
-    for _ in range(limit):
-        msg = client.receive_message(visibility_timeout=VISIBILITY)
-        if msg is None:
+def drain(limit, stopping=None):
+    count = 0
+    while count < limit and not (stopping and stopping.is_set()):
+        if not process():
             break
-        try:
-            pk = UUID(msg.content)
-        except (ValueError, AttributeError, TypeError):
-            client.delete_message(msg)
-            continue
-        delay = process(pk)
-        if delay:
-            client.update_message(msg, visibility_timeout=delay)
-        else:
-            client.delete_message(msg)
+        count += 1
+    return count

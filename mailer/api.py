@@ -15,7 +15,7 @@ from ninja.security import HttpBearer
 from pydantic import Field, model_validator
 
 from .models import ApiKey, Email
-from .processing import publish
+from .processing import notify_worker
 
 
 class Bearer(HttpBearer):
@@ -122,16 +122,19 @@ def submit(request, payload: Submission):
         domain = app.domains.filter(name=name, enabled=True, verified=True).first()
         if not domain:
             raise HttpError(403, 'Unauthorized sending domain')
-        fields = dict(domain=domain, fingerprint=fingerprint, **payload.model_dump())
+        fields = dict(status=Email.Status.QUEUED, domain=domain, fingerprint=fingerprint, **payload.model_dump())
         if key:
-            item, _ = Email.objects.get_or_create(
+            item, created = Email.objects.get_or_create(
                 application=app, idempotency=key, defaults=fields,
             )
             if item.fingerprint != fingerprint:
                 raise HttpError(409, 'Key already used for different content')
         else:
+            created = True
             item = Email.objects.create(application=app, **fields)
-    return Status(202, publish(item.pk))
+        if created:
+            notify_worker()
+    return Status(202, item)
 
 
 @api.get('/emails/{id}', response=Detail)

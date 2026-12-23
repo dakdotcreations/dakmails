@@ -186,36 +186,16 @@ MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'static/media')
 
 USE_AZURE = env.bool('USE_AZURE', default=False)
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+}
 if USE_AZURE:
-    STORAGES = {
-        "default": {
-            "BACKEND": "storages.backends.azure_storage.AzureStorage",
-            "OPTIONS": {
-                "connection_string": env("AZURE_CONNECTION_STRING"),
-                "account_name": env("AZURE_ACCOUNT_NAME"),
-                "account_key": env("AZURE_ACCOUNT_KEY"),
-                "azure_container": env("AZURE_MEDIA_CONTAINER"),
-                "expiration_secs": int(env("AZURE_URL_EXPIRATION_SECS")),
-                "overwrite_files": True,
-            },
-        },
-        "staticfiles": {
-            "BACKEND": "storages.backends.azure_storage.AzureStorage",
-            "OPTIONS": {
-                "connection_string": env("AZURE_CONNECTION_STRING"),
-                "account_name": env("AZURE_ACCOUNT_NAME"),
-                "account_key": env("AZURE_ACCOUNT_KEY"),
-                "azure_container": env("AZURE_STATIC_CONTAINER"),
-            },
-        },
-    }
-else:
-    STORAGES = {
-        "staticfiles": {
-            "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
-        },
-        "default": {
-            "BACKEND": "django.core.files.storage.FileSystemStorage",
+    STORAGES["staticfiles"] = {
+        "BACKEND": "storages.backends.azure_storage.AzureStorage",
+        "OPTIONS": {
+            "connection_string": env("AZURE_CONNECTION_STRING"),
+            "azure_container": env("AZURE_STATIC_CONTAINER"),
         },
     }
 
@@ -223,10 +203,8 @@ ACCOUNT_ADAPTER = 'mailer.adapter.InternalAdapter'
 EMAIL_BACKEND = 'mailer.ses.AccountBackend'
 DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL', default='admin@localhost')
 AWS_REGION = env('AWS_REGION', default='')
-AZURE_STORAGE_CONNECTION_STRING = env('AZURE_STORAGE_CONNECTION_STRING', default='')
-AZURE_EMAIL_QUEUE = env('AZURE_EMAIL_QUEUE', default='dakdot-emails')
 EMAIL_MAX_RETRIES = env.int('EMAIL_MAX_RETRIES', default=3)
-EMAIL_WORKER_BATCH_SIZE = env.int('EMAIL_WORKER_BATCH_SIZE', default=50)
+EMAIL_WORKER_BATCH_SIZE = max(1, env.int('EMAIL_WORKER_BATCH_SIZE', default=50))
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 SECURE_REDIRECT_EXEMPT = [r'^healthz$']
 if not DEBUG:

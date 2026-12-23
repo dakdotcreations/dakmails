@@ -7,7 +7,7 @@ COPY . .
 RUN pnpm --dir static build
 
 FROM python:3.14-slim-bookworm
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+RUN pip install --no-cache-dir uv==0.13.9
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 COPY pyproject.toml uv.lock .python-version ./
@@ -19,4 +19,4 @@ RUN SECRET_KEY=build-only ALLOWED_HOSTS=localhost DATABASE_URL=sqlite:///:memory
 ENV UV_FROZEN=1 UV_NO_SYNC=1
 USER dakdot
 EXPOSE 8000
-CMD [".venv/bin/gunicorn", "scaffold.wsgi:application", "--bind=0.0.0.0:8000", "--workers=2", "--timeout=60"]
+CMD ["sh", "-c", "exec .venv/bin/gunicorn scaffold.wsgi:application --bind=0.0.0.0:${PORT:-8000} --workers=${WEB_CONCURRENCY:-1} --timeout=60"]

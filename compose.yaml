@@ -1,0 +1,42 @@
+# Point DATABASE_URL at a PostgreSQL resource reachable by all three services.
+x-app: &app
+  build: .
+  environment: &common-env
+    DATABASE_URL: ${DATABASE_URL:?Set the direct PostgreSQL URL}
+    SECRET_KEY: ${SECRET_KEY:?Set a Django secret}
+    ALLOWED_HOSTS: ${ALLOWED_HOSTS:?Set the public hostname}
+    CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:?Set the HTTPS origin}
+    DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:?Set the account sender}
+    AWS_REGION: ${AWS_REGION:?Set the SES region}
+    EMAIL_MAX_RETRIES: ${EMAIL_MAX_RETRIES:-3}
+    EMAIL_WORKER_BATCH_SIZE: ${EMAIL_WORKER_BATCH_SIZE:-50}
+  stop_grace_period: 45s
+
+services:
+  migrate:
+    <<: *app
+    command: [".venv/bin/python", "manage.py", "migrate", "--noinput"]
+    restart: "no"
+  web:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *common-env
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set the web key}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set the web secret}
+    expose: ["8000"]
+    restart: unless-stopped
+  worker:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *common-env
+      AWS_ACCESS_KEY_ID: ${WORKER_AWS_ACCESS_KEY_ID:?Set the worker key}
+      AWS_SECRET_ACCESS_KEY: ${WORKER_AWS_SECRET_ACCESS_KEY:?Set the worker secret}
+    command: [".venv/bin/python", "manage.py", "run_email_worker"]
+    restart: unless-stopped

@@ -1,6 +1,6 @@
 # DakDot Mail
 
-Internal transactional email for trusted applications. Built on [eliHeist/scaffold](https://github.com/eliHeist/scaffold/tree/2b42696e014dd2d86851cc899bce7df1f0aac501) with Django Ninja, allauth, Cotton UI, Tailwind and Vite. PostgreSQL stores messages. Azure Storage Queue carries UUIDs only. SES v2 handles delivery.
+Internal transactional email for trusted applications. Built on [eliHeist/scaffold](https://github.com/eliHeist/scaffold/tree/2b42696e014dd2d86851cc899bce7df1f0aac501) with Django Ninja, allauth, Cotton UI, Tailwind and Vite. PostgreSQL stores messages and queues them for a separate Django worker. SES v2 handles delivery.
 
 ## Local development
 
@@ -13,7 +13,7 @@ pnpm --dir static install --frozen-lockfile
 pnpm --dir static build
 ```
 
-Set `DATABASE_URL=postgresql://user:password@localhost:5432/dakdot`, a random `SECRET_KEY`, `DEBUG=True`, `ALLOWED_HOSTS=localhost,127.0.0.1` and `CSRF_TRUSTED_ORIGINS=http://localhost:8000`. Generate a secret with `uv run python -c "import secrets; print(secrets.token_urlsafe(64))"`. Keep .env private. Set the remaining variables below for live operations. Tests mock AWS and Azure.
+Set `DATABASE_URL=postgresql://user:password@localhost:5432/dakdot`, a random `SECRET_KEY`, `DEBUG=True`, `ALLOWED_HOSTS=localhost,127.0.0.1` and `CSRF_TRUSTED_ORIGINS=http://localhost:8000`. Generate a secret with `uv run python -c "import secrets; print(secrets.token_urlsafe(64))"`. Keep .env private. Set the remaining variables below for live operations. Tests mock SES and exercise real PostgreSQL locks and notifications.
 
 ```sh
 uv run manage.py migrate
@@ -23,12 +23,12 @@ uv run manage.py test
 uv run manage.py runserver
 ```
 
-Sign in at http://localhost:8000/ with the staff email and password. Public signup is closed. Enable MFA under Account. Rebuild static assets after changing templates or CSS. Run `uv run manage.py process_email_queue` in another terminal after submitting mail. Each invocation exits after an empty receive or the configured batch limit.
+Sign in at http://localhost:8000/ with the staff email and password. Public signup is closed. Enable MFA under Account. Rebuild static assets after changing templates or CSS. Keep `uv run manage.py run_email_worker` running in a second terminal. For a single batch use `uv run manage.py process_email_queue`.
 
 ## SES and DNS
 
 1. Choose one AWS region for both identities and sending. Set `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` using dedicated IAM credentials. For temporary credentials also set `AWS_SESSION_TOKEN`.
-2. Scope the web role to `ses:CreateEmailIdentity`, `ses:GetEmailIdentity` and `ses:DeleteEmailIdentity` for managed identities, plus `ses:SendEmail` for the verified account recovery sender in `DEFAULT_FROM_EMAIL`. Restrict the worker to `ses:GetEmailIdentity` and `ses:SendEmail` for authorized identity ARNs such as `arn:aws:ses:REGION:ACCOUNT:identity/example.org`. Use separate credentials per workload. The recovery-only job needs no AWS access.
+2. Scope the web role to `ses:CreateEmailIdentity`, `ses:GetEmailIdentity` and `ses:DeleteEmailIdentity` for managed identities, plus `ses:SendEmail` for the verified account recovery sender in `DEFAULT_FROM_EMAIL`. Restrict the worker to `ses:GetEmailIdentity` and `ses:SendEmail` for authorized identity ARNs such as `arn:aws:ses:REGION:ACCOUNT:identity/example.org`. Use separate credentials per workload.
 3. Under Domains, add a domain you control. An existing SES identity in this region is reused. Removing a domain also **deletes the SES identity**, so avoid identities shared with other services.
 4. Expand DNS verification records. Publish each [Easy DKIM CNAME](https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_DkimAttributes.html) exactly as shown, without DNS proxying. If the DNS host appends your zone automatically, enter only the selector and `._domainkey` as the name. Refresh status after propagation. Leave sending enabled. The worker checks SES again before every send.
 5. In the [SES sandbox](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html), use verified recipients or the mailbox simulator. Request production access in that region before sending to other recipients.
@@ -57,20 +57,35 @@ Use the UUID from HTTP 202 (`{"id":"…","status":"queued"}`) as `EMAIL_ID`. The
 
 ## Processing and recovery
 
-A committed record starts pending. A failed queue publish returns 202 with `pending`. The recovery command republishes these rows. Concurrent workers claim queued rows with PostgreSQL row locks and commit processing before calling SES. Successful processing records the provider ID before acknowledging Azure.
+The API writes a queued row and issues PostgreSQL `NOTIFY` in the same transaction. The worker uses `LISTEN` on a direct PostgreSQL session. A notification carries no email content. A startup scan and a three-second fallback check pick up missed notifications and due retries. Use a direct database URL, since transaction pooling can lose the listening session.
+
+Workers claim the oldest eligible row with `FOR UPDATE SKIP LOCKED`, commit, then call SES. Each process handles one message at a time. `EMAIL_WORKER_BATCH_SIZE` limits a pass. The continuous worker starts another pass immediately after a full batch. It checks for stale claims and legacy pending rows every 30 seconds between batches. SIGTERM stops new claims and lets the current operation finish.
 
 **Sent means SES accepted the message.** Delivery is unconfirmed. Failed means a known rejection, disabled authorization or exhausted retries. Fix the cause and retry from Emails. Manual retry resets the retry budget and preserves the attempt count.
 
-Temporary failures known to precede acceptance back off from 15 seconds, doubling up to one hour. The default is three retries. Visibility is 120 seconds. An ambiguous send timeout, server error or stale processing claim becomes unknown. Review provider evidence before deciding whether to submit a new request. Unknown records cannot be retried from the dashboard. A crash before the send can therefore require review too.
+Temporary failures known to precede acceptance back off from 15 seconds, doubling up to one hour. The default is three retries. A processing claim becomes stale after 120 seconds. An ambiguous send timeout, server error or stale processing claim becomes unknown. Review provider evidence before deciding whether to submit a new request. Unknown records cannot be retried from the dashboard. A crash before the send can therefore require review too.
 
-## Azure deployment
+## Railway deployment
 
-The [workflow](.github/workflows/image.yml) builds and tests pull requests. On main it publishes `ghcr.io/<owner>/<repository>:<commit-sha>` using the GitHub token. Local build command is `docker build -t dakdot .`. Use the same immutable image for each workload. For private GHCR packages configure registry credentials with read-only package access.
+Create **Postgres**, **web** and **worker** in one project and region. Connect both application services to the same repository, root directory and branch. In each service set the custom [Railway config file](https://docs.railway.com/config-as-code/reference) path before deploying. Both services build the Dockerfile directly. GitHub Actions is a manual test only.
 
-1. Create an Azure Container Apps environment using the Consumption profile, a Storage account with a queue named `dakdot-emails`, and PostgreSQL Flexible Server. Limit network access to trusted workloads. Use a dedicated database, TLS (`?sslmode=require` at minimum), encryption and backups. Restrict access to stored bodies and BCC addresses and define a retention policy.
-2. Configure Container Apps secrets separately on the app and jobs. Map `DATABASE_URL`, `SECRET_KEY`, AWS credentials and `AZURE_STORAGE_CONNECTION_STRING` to secret references. Use the same database and queue across workloads. Set remaining variables from .env.example as environment values, including `DEBUG=False`, the exact ingress hostname in `ALLOWED_HOSTS`, its HTTPS origin in `CSRF_TRUSTED_ORIGINS`, region and sender. Keep secrets out of images and logs.
-3. Before enabling traffic, run a manual job with command `uv` and arguments `run manage.py migrate --noinput`. Repeat once per release before activating the new revision. Bootstrap a staff user with `uv run manage.py createsuperuser` from a trusted interactive shell connected to that database. Set the Django Sites domain to your hostname in /admin/ for account recovery links.
-4. Deploy the web app with the image default Gunicorn command, target port 8000, HTTPS-only ingress restricted to trusted networks and 0–3 replicas. Start with 0.5 CPU and 1 GiB. Use HTTP GET /healthz on port 8000 for startup, liveness and readiness with the allowed Host header. This probe checks the process. Monitor database and queue failures separately.
-5. Create an [event-driven job](https://learn.microsoft.com/en-us/azure/container-apps/tutorial-event-driven-jobs) with command `uv`, arguments `run manage.py process_email_queue`, minimum executions **0**, maximum 4, parallelism 1, completion count 1, replica retry limit 0, timeout 1800 seconds and polling interval 30 seconds. Set rule type `azure-queue`, metadata `accountName=<storage-account>`, `queueName=dakdot-emails`, `queueLength=50` and authentication parameter `connection` referencing the queue connection-string secret. Match queueLength to EMAIL_WORKER_BATCH_SIZE. Tune maximum executions to SES quotas.
-6. Create a scheduled recovery job with UTC cron `*/5 * * * *` and command `uv run manage.py process_email_queue --recover-only`. This short job recovers pending rows even when the queue has no messages to trigger scaling. It never sends mail. No worker runs continuously.
-7. Verify /healthz, staff login and one simulator request. Watch the event job exit and check the SES ID in Emails. Alert on job errors, aging pending rows, failed messages and unknown outcomes.
+| Service | Config path | Runtime |
+| --- | --- | --- |
+| web | [`/railway.web.toml`](railway.web.toml) | Pre-deploy migrations and optional Blob upload, then Gunicorn on Railway's PORT |
+| worker | [`/railway.worker.toml`](railway.worker.toml) | Continuous `run_email_worker` command, no public network or HTTP probe |
+
+1. Set `DATABASE_URL=${{Postgres.DATABASE_URL}}` on both services, adjusting the resource name if needed. Use the private address. Enable backups, test restoring them and restrict production access. PostgreSQL contains recipient details and complete email bodies, including login codes. Set a retention and purge policy before accepting sensitive mail.
+2. Share a strong `SECRET_KEY`, `DEBUG=False`, `DEFAULT_FROM_EMAIL`, `AWS_REGION`, `ALLOWED_HOSTS=mail.example.org,healthcheck.railway.app` and `CSRF_TRUSTED_ORIGINS=https://mail.example.org`. Replace the example domain with your HTTPS origin and include any generated web hostname you use. Put the public hostname first for passkeys. Add the separate AWS credentials above as service variables. Never commit secrets.
+3. Start with one replica each and disable sleeping for both. Keep the worker continuously running. A sleeping worker cannot wake itself using PostgreSQL. Use the configured 45-second [shutdown window](https://docs.railway.com/deployments/deployment-teardown) for in-flight sends. The worker has no cron schedule. Remove old external queue consumers and recovery schedules before cutover.
+4. Deploy web first so migrations finish. Assign only web a domain. Check `GET /healthz` for HTTP 200. In a Railway SSH session on web, run `.venv/bin/python manage.py createsuperuser`. Sign in, enable MFA and update the Django Sites hostname under /admin/.
+5. Deploy worker and look for `Email worker listening on PostgreSQL.` in its logs. Register a domain and app, then run the SES simulator request above. Confirm one provider ID, including after repeating the same idempotency key. Alert on old queued messages, unknown results and worker restarts. A healthy web probe alone does not establish that mail is being processed.
+
+WhiteNoise serves the bundled assets by default. No Azure account is required. For optional Azure Blob static hosting set `USE_AZURE=True`, `AZURE_CONNECTION_STRING` and `AZURE_STATIC_CONTAINER` on web only. Use a dedicated container with public read access for static assets only. The pre-deploy static collection uploads the files. No email bodies go there.
+
+## Moving to Coolify
+
+Use [Docker Compose](https://coolify.io/docs/knowledge-base/docker/compose) with [compose.yaml](compose.yaml) and a separate PostgreSQL resource reachable on the same private network. The file uses WhiteNoise, runs a one-off migration container and starts web and worker after it succeeds. Set the variables from [.env.example](.env.example) in Coolify, including the two WORKER_AWS variables. Set a domain with target port 8000 on web only. Keep PostgreSQL and worker private. Validate locally with `docker compose config -q` after setting the variables.
+
+The worker runs the same command on both hosts. Docker restarts it after crashes with `unless-stopped`. Additional workers can share the database, subject to available RAM, database connections and SES quotas. A single VPS failure can stop web, worker and database together. Monitor disk space, memory, queue age and backup health. Keep encrypted off-site backups and test recovery.
+
+For a database move, pause submissions, drain queued mail and stop the Railway worker. Back up PostgreSQL with `pg_dump -Fc`, restore into an empty database with `pg_restore --no-owner --no-acl`, and verify row counts. Preserve SECRET_KEY and the public hostname. Never run senders against both copies. Start Coolify, test one simulator send, switch traffic and resume clients. Keep the old stack stopped. Reconcile any new submissions before rolling back to an older copy.

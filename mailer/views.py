@@ -12,7 +12,7 @@ from django.views.decorators.cache import never_cache
 from scaffold.registrar import Registrar
 from . import ses
 from .models import ApiKey, Application, Domain, Email
-from .processing import publish
+from .processing import notify_worker
 
 router = Registrar(namespace='mail')
 
@@ -139,9 +139,10 @@ def emails(request):
 def detail(request, pk):
     item = get_object_or_404(Email, pk=pk)
     if request.method == 'POST':
-        if Email.objects.filter(pk=pk, status='failed', provider_id='').update(
-            status='pending', retries=0, due=None, updated_at=timezone.now(),
-        ):
-            publish(pk)
+        with transaction.atomic():
+            if Email.objects.filter(pk=pk, status='failed', provider_id='').update(
+                status='queued', retries=0, due=None, last_error='', updated_at=timezone.now(),
+            ):
+                notify_worker()
         return redirect('mail:detail', pk)
     return show(request, 'detail', 'Email details', item=item)

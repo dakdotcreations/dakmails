@@ -88,4 +88,6 @@ class Email(models.Model):
             models.Index(fields=['status', 'updated_at']),
             models.Index(fields=['application', '-created_at']),
             models.Index(fields=['-created_at']),
+            models.Index(fields=['created_at', 'id'], condition=models.Q(status='queued'),
+                         name='email_queue_order'),
         ]

@@ -1,13 +1,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from datetime import timedelta
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
-from azure.core.exceptions import AzureError
 from botocore.exceptions import ClientError, ReadTimeoutError
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.db import connections
+from django.db import connection, connections, transaction
 from django.test import TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.utils import timezone
 
@@ -25,9 +24,6 @@ class MailTests(TestCase):
         self.auth = {'HTTP_AUTHORIZATION': 'Bearer ' + self.token}
         self.payload = {'from': 'School <info@school.org>', 'to': ['a@example.com'],
                         'subject': 'Hello', 'text': 'Hi', 'html': '<script>alert(1)</script>'}
-        queue = patch('mailer.processing.queue')
-        self.queue = queue.start().return_value
-        self.addCleanup(queue.stop)
         service = patch('mailer.ses.client')
         self.ses = service.start().return_value
         self.addCleanup(service.stop)
@@ -62,7 +58,7 @@ class MailTests(TestCase):
         self.auth['HTTP_IDEMPOTENCY_KEY'] = 'unique'
         item = self.create()
         self.assertEqual(self.submit().json()['id'], str(item.pk))
-        self.queue.send_message.assert_called_once_with(str(item.pk), time_to_live=-1)
+        self.assertEqual(Email.objects.count(), 1)
         self.assertEqual(self.submit(subject='Changed').status_code, 409)
         path = f'/api/v1/emails/{item.pk}'
         self.assertEqual(self.client.get(path, **self.auth).json()['status'], 'queued')
@@ -103,10 +99,8 @@ class MailTests(TestCase):
 
     def test_multipart_and_duplicate(self):
         item = self.create()
-        msg = Mock(content=str(item.pk))
-        self.queue.receive_message.side_effect = [msg, msg, None]
         call_command('process_email_queue')
-        self.assertEqual(self.queue.delete_message.call_count, 2)
+        call_command('process_email_queue')
         self.ses.send_email.assert_called_once()
         body = self.ses.send_email.call_args.kwargs['Content']['Simple']['Body']
         self.assertEqual(set(body), {'Text', 'Html'})
@@ -124,10 +118,13 @@ class MailTests(TestCase):
     def test_retry(self):
         item = self.create()
         self.ses.send_email.side_effect = ClientError({'Error': {'Code': 'TooManyRequestsException'}}, 'SendEmail')
-        self.assertEqual(processing.process(item.pk), 15)
-        self.assertGreater(processing.process(item.pk), 0)
+        self.assertTrue(processing.process(item.pk))
+        item.refresh_from_db()
+        self.assertGreater(item.due, timezone.now())
+        self.assertEqual(item.retries, 1)
+        self.assertFalse(processing.process(item.pk))
         Email.objects.update(due=None)
-        self.assertEqual(processing.process(item.pk), 0)
+        self.assertTrue(processing.process(item.pk))
         self.assertEqual(Email.objects.get().status, 'failed')
         self.login()
         self.client.post(f'/emails/{item.pk}/')
@@ -142,16 +139,16 @@ class MailTests(TestCase):
 
     def test_bounded_batch(self):
         self.submit(**{'from': 'a@school.org', 'to': 'user@example.org', 'html': ''})
-        self.queue.receive_message.return_value = Mock(content=str(Email.objects.get().pk))
-        processing.drain(1)
-        self.assertEqual(self.queue.receive_message.call_count, 1)
+        self.submit(subject='Next')
+        self.assertEqual(processing.drain(1), 1)
+        self.assertEqual(Email.objects.get(status='queued').subject, 'Next')
         body = self.ses.send_email.call_args.kwargs['Content']['Simple']['Body']
         self.assertEqual(set(body), {'Text'})
 
     def test_permanent(self):
         item = self.create()
         self.ses.send_email.side_effect = ClientError({'Error': {'Code': 'MessageRejected'}}, 'SendEmail')
-        self.assertEqual(processing.process(item.pk), 0)
+        self.assertTrue(processing.process(item.pk))
         self.assertEqual(Email.objects.get().status, 'failed')
 
     def test_timeout(self):
@@ -163,14 +160,12 @@ class MailTests(TestCase):
         self.ses.send_email.assert_called_once()
 
     def test_recovery(self):
-        self.queue.send_message.side_effect = AzureError("offline")
         item = self.create()
-        self.assertEqual(item.status, 'pending')
-        self.queue.send_message.side_effect = None
+        Email.objects.update(status='pending')
         call_command('process_email_queue', recover_only=True)
         self.assertEqual(Email.objects.get().status, 'queued')
         Email.objects.update(status='processing')
-        self.assertGreater(processing.process(item.pk), 0)
+        self.assertFalse(processing.process(item.pk))
         Email.objects.update(updated_at=timezone.now() - timedelta(minutes=5))
         processing.recover(1)
         self.assertEqual(Email.objects.get().status, 'unknown')
@@ -203,6 +198,68 @@ class MailTests(TestCase):
 
 
 class ConcurrentTests(TransactionTestCase):
+    @skipUnlessDBFeature('has_select_for_update_skip_locked')
+    def test_locked_row_does_not_block_next_email(self):
+        app = Application.objects.create(name='Demo')
+        first, second = [
+            Email.objects.create(application=app, status='queued', to=['a@example.org'])
+            for _ in range(2)
+        ]
+
+        def consume():
+            try:
+                return processing.drain(1)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(1) as pool, transaction.atomic():
+            Email.objects.select_for_update().get(pk=first.pk)
+            self.assertEqual(pool.submit(consume).result(timeout=5), 1)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.status, second.status), ('queued', 'failed'))
+
+    @override_settings(SECURE_SSL_REDIRECT=False)
+    def test_live_worker_wakes_after_commit(self):
+        if connection.vendor != 'postgresql':
+            self.skipTest('PostgreSQL LISTEN requires a direct PostgreSQL session')
+        from mailer.management.commands.run_email_worker import Command
+
+        app = Application.objects.create(name='Live')
+        app.domains.add(Domain.objects.create(name='school.org', verified=True))
+        token = ApiKey.issue(app)
+        idle, stop = Event(), Event()
+
+        def drain(limit, stopping):
+            count = processing.drain(limit, stopping)
+            if count:
+                stop.set()
+            else:
+                idle.set()
+            return count
+
+        def listen():
+            try:
+                Command().listen(stop)
+            finally:
+                connections.close_all()
+
+        with patch('mailer.management.commands.run_email_worker.drain', drain), patch.object(
+            ses, 'refresh', return_value=True
+        ), patch.object(ses, 'send', return_value='accepted'), ThreadPoolExecutor(1) as pool:
+            worker = pool.submit(listen)
+            try:
+                self.assertTrue(idle.wait(5))
+                response = self.client.post('/api/v1/emails', {
+                    'from': 'a@school.org', 'to': 'u@example.org', 'subject': 'Code', 'text': 'Hello',
+                }, content_type='application/json', HTTP_AUTHORIZATION='Bearer ' + token)
+                self.assertEqual(response.status_code, 202)
+                worker.result(timeout=2)
+                self.assertEqual(Email.objects.get().status, 'sent')
+            finally:
+                stop.set()
+
+
     @skipUnlessDBFeature('has_select_for_update')
     def test_second_worker_cannot_send_while_first_is_sending(self):
         app = Application.objects.create(name='Scholar')
@@ -229,8 +286,8 @@ class ConcurrentTests(TransactionTestCase):
             first = pool.submit(worker)
             self.assertTrue(started.wait(5))
             try:
-                self.assertGreater(processing.process(item.pk), 0)
+                self.assertFalse(processing.process(item.pk))
             finally:
                 finish.set()
-            self.assertEqual(first.result(), 0)
+            self.assertTrue(first.result())
             send.assert_called_once()
