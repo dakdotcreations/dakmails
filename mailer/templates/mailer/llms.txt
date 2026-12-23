@@ -1,0 +1,47 @@
+# DakDot Mail
+
+> Internal transactional email API. Integrate from a trusted server using the application's existing HTTP client and configuration conventions.
+
+- [Integration guide]({{ origin }}/docs/)
+- [OpenAPI schema]({{ origin }}/openapi.json)
+
+## Configure the calling application
+
+- DAKDOT_URL={{ origin }} (no trailing slash)
+- DAKDOT_API_KEY is a secret issued by an administrator for one active application.
+- DAKDOT_FROM_EMAIL is an address on a verified, enabled domain assigned to that application. A display name is optional.
+- Keep the key in server-side secrets. Never embed it in client code, logs, prompts or commits. Use placeholders in .env.example.
+- Authenticate both endpoints with Authorization: Bearer <DAKDOT_API_KEY>. No administrator session is needed.
+
+## Send
+
+POST {{ origin }}/api/v1/emails
+Content-Type: application/json
+Authorization: Bearer <DAKDOT_API_KEY>
+Idempotency-Key: welcome-42
+
+```json
+{
+  "from": "Team <hello@example.org>",
+  "to": ["success@simulator.amazonses.com"],
+  "subject": "Welcome",
+  "text": "Welcome aboard!",
+  "html": "<h1>Welcome aboard!</h1>"
+}
+```
+
+Replace from with DAKDOT_FROM_EMAIL. Supply to as one bare address or a nonempty list. Optional cc and bcc are lists and reply_to is one bare address. Use ASCII email addresses, a nonblank subject up to 255 characters and at least one nonblank text or html body. Both bodies create a multipart alternative. Limit requests to 50 recipients total and 1 MiB of JSON. Attachments are unsupported.
+
+Expect HTTP 202 with {"id":"<uuid>","status":"queued"}. Save the ID. Replays can return the current status. Acceptance does not confirm delivery.
+
+## Status and retries
+
+GET {{ origin }}/api/v1/emails/{id}
+Authorization: Bearer <DAKDOT_API_KEY>
+
+Replace {id} with the returned UUID. HTTP 200 includes status, attempts, provider_id, last_error and timestamps. Possible statuses are pending, queued, processing, sent, failed and unknown. Sent means Amazon SES accepted the message. Have an administrator review unknown outcomes before resending.
+
+- Generate a stable, unique Idempotency-Key per logical email (1–128 printable ASCII characters without spaces). The header is optional but essential for safe retries.
+- Use a finite timeout. For timeouts and transient server failures, use bounded exponential backoff and reuse the original key and identical payload. Never regenerate a login code during a retry.
+- Fix client errors before retrying. 400 or 422 indicates invalid input, 401 invalid credentials, 403 unauthorized domain, 404 missing or inaccessible email, 409 conflicting idempotency key and 413 oversized request.
+- Mock HTTP calls in tests. Cover acceptance, status lookup, timeout retries and error handling. Keep email bodies, login codes and recipient data out of logs.

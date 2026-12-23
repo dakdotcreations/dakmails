@@ -178,8 +178,3 @@ def detail(request, pk):
                 notify_worker()
         return redirect('mail:detail', pk)
     return show(request, 'detail', 'Email details', item=item)
-
-
-@page('docs')
-def docs(request):
-    return show(request, 'docs', 'API guide', origin=request.build_absolute_uri('/').rstrip('/'))

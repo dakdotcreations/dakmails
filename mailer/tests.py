@@ -301,8 +301,38 @@ class ConsoleTests(TestCase):
         self.user = get_user_model().objects.create(email='operator@example.org', is_staff=True)
         EmailAddress.objects.create(user=self.user, email=self.user.email, primary=True, verified=True)
 
+    def test_public_integration_resources(self):
+        import json
+
+        for path in ('/docs/', '/llms.txt', '/openapi.json'):
+            response = self.client.get(path, secure=True)
+            self.assertContains(response, 'https://testserver')
+            self.assertNotContains(response, self.user.email)
+            self.assertEqual(self.client.post(path).status_code, 405)
+        guide = self.client.get('/llms.txt')
+        self.assertTrue(guide['Content-Type'].startswith('text/plain'))
+        example = json.loads(guide.content.decode().split('```json')[1].split('```')[0])
+        self.assertEqual(example['from'], 'Team <hello@example.org>')
+        self.assertEqual(self.client.post('/api/v1/emails', example, content_type='application/json').status_code, 401)
+        for path in ('/', '/applications/', '/domains/', '/emails/'):
+            self.assertEqual(self.client.get(path).status_code, 302)
+
+    def test_openapi_matches_public_contract(self):
+        schema = self.client.get('/openapi.json', secure=True).json()
+        self.assertEqual(schema['servers'], [{'url': 'https://testserver'}])
+        paths = schema['paths']
+        self.assertEqual(set(paths), {'/api/v1/emails', '/api/v1/emails/{id}'})
+        send = paths['/api/v1/emails']['post']
+        self.assertIn('202', send['responses'])
+        self.assertEqual(send['parameters'][0]['name'], 'Idempotency-Key')
+        self.assertEqual(send['security'], [{'Bearer': []}])
+        self.assertEqual(paths['/api/v1/emails/{id}']['get']['security'], send['security'])
+        fields = schema['components']['schemas']['Submission']
+        self.assertIn('from', fields['required'])
+        self.assertEqual([s['required'] for s in fields['anyOf']], [['text'], ['html']])
+
     def test_guide_and_filters(self):
-        self.assertEqual(self.client.get('/docs/').status_code, 302)
+        self.assertContains(self.client.get('/docs/'), '/llms.txt')
         self.client.force_login(self.user, backend='django.contrib.auth.backends.ModelBackend')
         self.assertContains(self.client.get('/docs/'), 'DAKDOT_API_KEY')
         self.assertContains(self.client.get('/'), 'Send your first email')

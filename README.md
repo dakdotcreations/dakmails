@@ -98,4 +98,4 @@ Use the same HTTPS hostname for enrollment and sign-in. Confirm your address und
 
 Choose Passkey on the login screen to use your device directly. Choose Authenticator to enter an emailed code followed by your enrolled authenticator code. The second flow requires verified staff email, active TOTP enrollment and working account email delivery. Password and MFA sign-in remain available.
 
-The staff-only API guide at `/docs/` contains setup instructions, copyable examples and response troubleshooting. Applications call the REST endpoints from a trusted backend with an application key, independently of the dashboard login.
+Public integration resources include the [API guide](https://mail.dakdot.com/docs/), [agent instructions](https://mail.dakdot.com/llms.txt) and [OpenAPI schema](https://mail.dakdot.com/openapi.json). Give coding agents the instructions URL and supply credentials separately through the calling application's secret store. Applications call the REST endpoints from a trusted backend with an application key, independently of the dashboard login.

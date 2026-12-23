@@ -1,12 +1,20 @@
-{% extends 'mailer/base.html' %}
-{% block subtitle %}<p>Connect your application's backend to DakDot Mail.</p>{% endblock %}
-{% block content %}
+<c-layout.base>
+<header class="auth-bar"><c-brand /><a class="btn" href="/">Dashboard <i class="icon-arrow-up-right"></i></a></header>
+<main class="desk">
+    <div class="pagehead">
+        <div><h1>API guide</h1><p>Connect your application's backend to DakDot Mail.</p></div>
+        <div class="bar">
+            <a class="btn" href="{% url 'agent_guide' %}">AI instructions · llms.txt</a>
+            <a class="btn" href="{% url 'openapi' %}">OpenAPI JSON</a>
+        </div>
+    </div>
 <section class="panel pad guide">
     <h2>Before you send</h2>
+    <p>A DakDot Mail administrator completes the first two steps. Developers only need the assigned sender, base URL and application key.</p>
     <ol>
         <li><a href="{% url 'mail:domains' %}">Add your domain</a>. Publish the CNAME records in DNS, refresh verification and keep sending enabled.</li>
         <li><a href="{% url 'mail:applications' %}">Create an active application</a> and assign the verified domain. Open the application and select Generate key.</li>
-        <li>Store the one-time key as <code>DAKDOT_API_KEY</code> in the calling server’s secrets. Keep it out of browser code, logs and Git. Set <code>DAKDOT_URL</code> to <code>{{ origin }}</code>.</li>
+        <li>Store the one-time key as <code>DAKDOT_API_KEY</code> in the calling server’s secrets. Keep it out of browser code, logs and Git. Set <code>DAKDOT_URL</code> to <code>{{ origin }}</code> and <code>DAKDOT_FROM_EMAIL</code> to your assigned sender.</li>
     </ol>
 </section>
 <section class="panel pad guide">
@@ -41,7 +49,7 @@ def send_welcome(recipient, event_id):
             "Idempotency-Key": f"welcome-{event_id}",
         },
         json={
-            "from": "hello@example.org",
+            "from": os.environ["DAKDOT_FROM_EMAIL"],
             "to": [recipient],
             "subject": "Welcome",
             "text": "Welcome aboard!",
@@ -72,4 +80,5 @@ def send_welcome(recipient, event_id):
         </dl>
     </details>
 </section>
-{% endblock %}
+</main>
+</c-layout.base>

@@ -7,6 +7,7 @@ from scaffold.appsConfig import getAppUrls
 from scaffold.registrar import registrar
 
 from accounts.views import accounts_router
+from mailer import documentation
 from mailer.api import api
 from mailer.views import router
 from django.http import HttpResponse
@@ -17,6 +18,8 @@ registrar.include_many(
 )
 
 urlpatterns = [
+    path("llms.txt", documentation.agent_guide, name="agent_guide"),
+    path("openapi.json", documentation.openapi, name="openapi"),
     path("api/v1/", api.urls),
     path("healthz", lambda request: HttpResponse("ok")),
     path('admin/', admin.site.urls),
