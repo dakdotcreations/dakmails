@@ -4,6 +4,7 @@
 @import "./theme.css";
 
 @import "lucide-static/font/lucide.css";
+@import "./console.css";
 
 
 .htmx-indicator{
@@ -19,24 +20,3 @@
 [x-cloak]{
     display: none;
 }
-.console { @apply text-sm text-ink-800; overflow-wrap:anywhere; }
-.console .wrap { @apply max-w-6xl mx-auto px-5; }
-.console header { @apply bg-white border-b border-ink-200 pt-5; }
-.console nav a { @apply py-4 font-medium; }
-.console .brand { @apply text-lg font-bold tracking-tight; }
-.console .brand i, .console a:hover, .console td a, .console h2 a { @apply text-accent-content; }
-.console h2 { @apply text-lg font-semibold tracking-tight; }
-.console main > * { min-width:0; }
-.console p { @apply my-2; }
-.console .bar { @apply flex flex-wrap items-end gap-3; }
-.console :is(button,.primary,input:not([type=checkbox],[type=hidden]),select,textarea) {
-    @apply bg-white rounded-control border border-ink-200 px-3 py-2 max-w-full;
-}
-.console :is(button,.primary,summary) { @apply cursor-pointer font-medium; }
-.console .primary { @apply w-fit bg-accent text-white border-transparent; }
-.console label { @apply block mb-1; }
-.console :is(th,td) { @apply px-4 py-3 border-b border-ink-100; }
-.console th { @apply text-muted font-medium; }
-.console .badge { @apply rounded-full bg-ink-100 px-2 py-1 text-xs font-medium; }
-.console .sent { @apply bg-emerald-50 text-emerald-700; }
-.console :is(.failed,.unknown,.errorlist,[role=alert]) { @apply bg-rose-50 text-rose-700; }

@@ -160,7 +160,6 @@ MFA_PASSKEY_LOGIN_ENABLED = True  # Allows passwordless login via WebAuthn Autof
 MFA_WEBAUTHN_ALLOW_INSECURE_ORIGIN = DEBUG
 
 MFA_TOTP_ISSUER = "DakDot Mail"
-MFA_WEBAUTHN_RP_ID = ALLOWED_HOSTS[0] if ALLOWED_HOSTS else 'localhost'
 
 LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = "account_login"
@@ -221,3 +220,7 @@ LOGGING = {
         'botocore': {'handlers': ['stderr'], 'level': 'WARNING', 'propagate': False},
     },
 }
+
+ACCOUNT_LOGIN_BY_CODE_ENABLED = True
+ACCOUNT_FORMS = {'request_login_code': 'mailer.forms.AuthenticatorLoginForm'}
+ACCOUNT_EMAIL_UNKNOWN_ACCOUNTS = False

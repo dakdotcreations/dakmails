@@ -1,0 +1,10 @@
+<c-layout.auth>
+<main class="panel pad form-stack">
+    <h1>Sign in with an authenticator</h1>
+    <p>First confirm your verified email, then use your authenticator app. Set up both in Security before using this option.</p>
+    <form method="post" class="form-stack">{% csrf_token %}{{ redirect_field }}{{ form.as_div }}
+        <button class="btn primary">Email me a code</button>
+    </form>
+    <a class="link" href="{% url 'account_login' %}">Other sign-in options</a>
+</main>
+</c-layout.auth>

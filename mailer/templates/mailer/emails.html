@@ -1,10 +1,13 @@
 {% extends 'mailer/base.html' %}
+{% block subtitle %}<p>Search submissions and review their processing status.</p>{% endblock %}
 {% block content %}
-<form class="bar">{{ form.as_div }}<button class="primary">Filter</button><a href="?">Reset</a></form>
+<form class="filters">{{ form.as_div }}<button class="btn primary"><i class="icon-list-filter"></i>Filter</button><a class="btn" href="{% url 'mail:emails' %}">Reset</a></form>
 {% include 'mailer/list.html' %}
-<div class="bar">
-    {% if items.has_previous %}<a href="{% querystring page=items.previous_page_number %}">Previous</a>{% endif %}
-    Page {{ items.number }} of {{ items.paginator.num_pages }}
-    {% if items.has_next %}<a href="{% querystring page=items.next_page_number %}">Next</a>{% endif %}
+<div class="row muted">
+    <span>{{ items.paginator.count }} email{{ items.paginator.count|pluralize }} · Page {{ items.number }} of {{ items.paginator.num_pages }}</span>
+    <div class="bar">
+        {% if items.has_previous %}<a class="btn" href="{% querystring page=items.previous_page_number %}">Previous</a>{% endif %}
+        {% if items.has_next %}<a class="btn" href="{% querystring page=items.next_page_number %}">Next</a>{% endif %}
+    </div>
 </div>
 {% endblock %}

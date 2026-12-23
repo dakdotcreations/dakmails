@@ -1,11 +1,15 @@
 {% extends 'mailer/base.html' %}
+{% block subtitle %}<p>Manage sending permissions and API keys.</p>{% endblock %}
+{% block actions %}<a class="btn primary" href="{% url 'mail:application' %}"><i class="icon-plus"></i>New application</a>{% endblock %}
 {% block content %}
-<a class="primary" href="{% url 'mail:application' %}">New application</a>
+<section class="panel">
 {% for app in apps %}
-<c-ui.card>
-    <h2><a href="{% url 'mail:application' app.pk %}">{{ app.name }} →</a></h2>
-    <p>{{ app.active|yesno:"Active,Disabled" }} · {{ app.domains.all|join:", "|default:"No assigned domains" }}</p>
-    <p class="text-muted">{{ app.description }}</p>
-</c-ui.card>
-{% empty %}<p>Register an application to issue its first key.</p>{% endfor %}
+<a class="app-row" href="{% url 'mail:application' app.pk %}">
+    <i class="icon-blocks tile"></i>
+    <div><h2>{{ app.name }}</h2><p>{{ app.domains.all|join:", "|default:"No assigned domains" }}</p>{% if app.description %}<p>{{ app.description|truncatechars:110 }}</p>{% endif %}</div>
+    <span class="badge {% if app.active %}sent{% endif %}">{{ app.active|yesno:"Active,Disabled" }}</span>
+    <i class="icon-chevron-right"></i>
+</a>
+{% empty %}<div class="empty"><i class="icon-blocks"></i><h2>No applications yet</h2><p>Register an application to issue its first API key.</p></div>{% endfor %}
+</section>
 {% endblock %}

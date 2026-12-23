@@ -1,16 +1,50 @@
 {% extends 'mailer/base.html' %}
+{% load humanize %}
+{% block subtitle %}<p>All-time email activity across your applications.</p>{% endblock %}
+{% block actions %}<a class="btn" href="{% url 'mail:emails' %}"><i class="icon-mail"></i>View emails</a>{% endblock %}
 {% block content %}
-<div class="grid grid-cols-2 gap-3 md:grid-cols-5">
+<div class="metrics">
     {% for label, value in totals.items %}
     <a href="{% url 'mail:emails' %}{% if label != 'Total' %}?status={{ label|lower }}{% endif %}">
-        <c-ui.card>
-            <span class="text-muted">{{ label }}</span>
-            <strong class="block text-3xl tabular-nums">{{ value }}</strong>
-        </c-ui.card>
+        <span><i class="icon-{% if label == 'Sent' %}check-check{% elif label == 'Failed' %}circle-x{% elif label == 'Queued' %}clock-3{% elif label == 'Unknown' %}circle-help{% else %}layers{% endif %} {{ label|lower }}"></i>{{ label }}{% if label == 'Total' %} emails{% endif %}</span>
+        <strong>{{ value|intcomma }}</strong>
     </a>
     {% endfor %}
 </div>
-<p class="text-muted">Sent means SES accepted the message. Review unknown outcomes before sending again.</p>
-<h2>Recent emails</h2>
+{% if totals.Total %}
+<section class="panel activity">
+    <div class="row">
+        <h2>Email volume</h2>
+        <div class="switcher">{% for n in ranges %}<a href="?days={{ n }}" {% if days == n %}aria-current="true"{% endif %}>{{ n }}d</a>{% endfor %}</div>
+    </div>
+    <p><span class="dot"></span>{{ volume|intcomma }} submitted · Last {{ days }} days</p>
+    <div class="chart">
+        <div class="ticks"><span>{{ scale|intcomma }}</span><span>{{ midpoint|intcomma }}</span><span>0</span></div>
+        <svg viewBox="0 0 1000 160" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#ff4167" stop-opacity=".24"/><stop offset="1" stop-color="#ff4167" stop-opacity=".01"/></linearGradient></defs>
+            <path d="M0 0H1000 M0 80H1000 M0 160H1000" stroke="#303434" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+            <polygon points="0,160 {% for d in series %}{{ d.x }},{{ d.y }} {% endfor %}1000,160" fill="url(#fill)"/>
+            <polyline points="{% for d in series %}{{ d.x }},{{ d.y }} {% endfor %}" stroke="#ff5375" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" fill="none"/>
+        </svg>
+        <div class="datapoints">
+            {% for d in series %}
+            <div tabindex="0" style="--height:{% widthratio d.y 160 100 %}%;--zone:calc(100cqw / {{ days }})">
+                <span>{{ d.date|date:"M j" }} · {{ d.count|intcomma }}</span>
+                {% if forloop.first or forloop.last or forloop.counter|divisibleby:5 and forloop.revcounter >= 4 %}<time>{{ d.date|date:"M j" }}</time>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+{% else %}
+<section class="panel setup">
+    <h2>Send your first email</h2><p>Connect an application to start seeing activity here.</p>
+    <a href="{% url 'mail:domains' %}"><i class="icon-{% if has_domains %}circle-check sent{% else %}globe{% endif %}"></i>Verify a sending domain<i class="icon-arrow-up-right"></i></a>
+    <a href="{% url 'mail:applications' %}"><i class="icon-{% if has_apps %}circle-check sent{% else %}blocks{% endif %}"></i>Register an application<i class="icon-arrow-up-right"></i></a>
+    <a href="{% url 'mail:docs' %}"><i class="icon-key-round"></i>Send your first request to <code>POST /api/v1/emails</code><i class="icon-arrow-up-right"></i></a>
+</section>
+{% endif %}
+<div class="row"><h2>Recent emails</h2><a href="{% url 'mail:emails' %}">View all <i class="icon-arrow-right"></i></a></div>
 {% include 'mailer/list.html' %}
+<p class="note">Sent means Amazon SES accepted the email. Delivery is unconfirmed.</p>
 {% endblock %}

@@ -5,6 +5,7 @@
     <div class="grid place-content-center h-screen">
         <c-ui.card class="w-8/10 sm:min-w-md grid">
             <h2>{% trans "Two-Factor Authentication" %}</h2>
+            {{ form.non_field_errors }}{{ webauthn_form.errors }}<p data-auth-error hidden role="alert"></p>
             <p>{% trans "Your account is protected by two-factor authentication. Please enter an authenticator code:" %}</p>
 
             <form method="post" action="{% url 'mfa_authenticate' %}" class="grid gap-4">

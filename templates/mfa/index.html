@@ -1,77 +1,11 @@
-{% load i18n %}
-
 <c-layout.auth>
-    <main class="mx-auto max-w-3xl px-4 py-12">
-        <c-ui.card>
-            <div class="mb-8">
-                <h1 class="text-2xl font-bold text-slate-900">{% trans "Two-Factor Authentication" %}</h1>
-                <p class="mt-1 text-slate-600">{% trans "Add an extra layer of security to your account." %}</p>
-            </div>
-
-            <div class="divide-y divide-slate-200">
-                <!-- Authenticator app (TOTP) -->
-                <div class="py-4 flex items-center justify-between gap-4">
-                    <div>
-                        <h3 class="font-medium text-slate-900">{% trans "Authenticator App" %}</h3>
-                        {% if authenticators.totp %}
-                            <p class="text-sm text-slate-600">{% trans "Active" %}</p>
-                        {% else %}
-                            <p class="text-sm text-slate-600">{% trans "Not configured" %}</p>
-                        {% endif %}
-                    </div>
-                    {% if authenticators.totp %}
-                        <a href="{% url 'mfa_deactivate_totp' %}">
-                            <c-ui.button variant="danger">{% trans "Deactivate" %}</c-ui.button>
-                        </a>
-                    {% else %}
-                        <a href="{% url 'mfa_activate_totp' %}">
-                            <c-ui.button variant="primary">{% trans "Set Up" %}</c-ui.button>
-                        </a>
-                    {% endif %}
-                </div>
-
-                <!-- Passkeys / WebAuthn -->
-                {% if "webauthn" in MFA_SUPPORTED_TYPES %}
-                <div class="py-4 flex items-center justify-between gap-4">
-                    <div>
-                        <h3 class="font-medium text-slate-900">{% trans "Passkeys / Security Keys" %}</h3>
-                        <p class="text-sm text-slate-600">
-                            {% with count=authenticators.webauthn|length %}
-                                {% blocktrans count counter=count %}{{ counter }} registered{% plural %}{{ counter }} registered{% endblocktrans %}
-                            {% endwith %}
-                        </p>
-                    </div>
-                    <a href="{% url 'mfa_list_webauthn' %}">
-                        <c-ui.button variant="subtle">{% trans "Manage" %}</c-ui.button>
-                    </a>
-                </div>
-                {% endif %}
-
-                <!-- Recovery codes -->
-                {% if "recovery_codes" in MFA_SUPPORTED_TYPES and is_mfa_enabled %}
-                <div class="py-4 flex items-center justify-between gap-4">
-                    <div>
-                        <h3 class="font-medium text-slate-900">{% trans "Recovery Codes" %}</h3>
-                        {% if authenticators.recovery_codes %}
-                            <p class="text-sm text-slate-600">
-                                {% blocktrans with count=authenticators.recovery_codes.wrap.get_unused_codes|length %}{{ count }} unused codes remaining{% endblocktrans %}
-                            </p>
-                        {% else %}
-                            <p class="text-sm text-slate-600">{% trans "Not generated yet" %}</p>
-                        {% endif %}
-                    </div>
-                    <a href="{% url 'mfa_view_recovery_codes' %}">
-                        <c-ui.button variant="subtle">{% trans "View" %}</c-ui.button>
-                    </a>
-                </div>
-                {% endif %}
-            </div>
-
-            <div class="mt-8 border-t border-slate-200 pt-6">
-                <a href="{% url 'accounts:profile' %}">
-                    <c-ui.button variant="text">{% trans "Back to profile" %}</c-ui.button>
-                </a>
-            </div>
-        </c-ui.card>
-    </main>
+<main class="form-stack">
+    <h1>Security</h1>
+    <p><a class="link" href="{% url 'account_email' %}">Verify your email</a> before adding authentication methods. Save recovery codes somewhere private.</p>
+    <section class="panel">
+        <a class="app-row" href="{% url 'mfa_list_webauthn' %}"><i class="icon-fingerprint tile"></i><div><h2>Passkeys</h2><p>{{ authenticators.webauthn|length }} registered · Sign in using your device.</p></div><i class="icon-chevron-right"></i></a>
+        <a class="app-row" href="{% if authenticators.totp %}{% url 'mfa_deactivate_totp' %}{% else %}{% url 'mfa_activate_totp' %}{% endif %}"><i class="icon-smartphone tile"></i><div><h2>Authenticator app</h2><p>{% if authenticators.totp %}Enabled · Manage{% else %}Set up email and authenticator codes for passwordless login.{% endif %}</p></div><i class="icon-chevron-right"></i></a>
+        {% if authenticators.recovery_codes %}<a class="app-row" href="{% url 'mfa_view_recovery_codes' %}"><i class="icon-key-round tile"></i><div><h2>Recovery codes</h2><p>View or replace backup codes.</p></div><i class="icon-chevron-right"></i></a>{% endif %}
+    </section>
+</main>
 </c-layout.auth>

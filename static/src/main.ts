@@ -39,3 +39,27 @@ document.addEventListener('htmx:afterSwap', (event: any) => {
     });
 });
 Alpine.start()
+
+document.querySelectorAll<HTMLButtonElement>('.copy, [data-snippet]').forEach(button => {
+    button.addEventListener('click', async () => {
+        const code = button.hasAttribute('data-snippet') ? button.nextElementSibling : button.previousElementSibling;
+        if (!code) return;
+        const original = button.innerHTML;
+        try {
+            await navigator.clipboard.writeText(code.textContent || '');
+            button.textContent = 'Copied';
+        } catch {
+            button.textContent = 'Select and copy manually';
+        }
+        setTimeout(() => { button.innerHTML = original; }, 1800);
+    });
+});
+
+document.addEventListener('allauth.error', event => {
+    const alert = document.querySelector<HTMLElement>('[data-auth-error]');
+    if (alert) {
+        event.preventDefault();
+        alert.hidden = false;
+        alert.textContent = 'Passkey request failed or was cancelled. Try again on the device and domain where you registered your key.';
+    }
+});

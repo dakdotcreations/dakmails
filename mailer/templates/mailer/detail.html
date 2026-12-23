@@ -1,24 +1,31 @@
 {% extends 'mailer/base.html' %}
+{% block actions %}<a class="btn" href="{% url 'mail:emails' %}"><i class="icon-arrow-left"></i>Emails</a>{% endblock %}
 {% block content %}
-<c-ui.card>
-    <h2>{{ item.subject }}</h2>
-    <p>{{ item.application }} · {{ item.pk }}</p>
-    <p>From {{ item.sender }} · Reply to {{ item.reply_to|default:"—" }}</p>
-    <p>To {{ item.to|join:", " }}</p>
-    <p>CC {{ item.cc|join:", "|default:"—" }} · BCC {{ item.bcc|join:", "|default:"—" }}</p>
-    <p>Created {{ item.created_at }} · Updated {{ item.updated_at }} UTC</p>
-    <p>{{ item.get_status_display }} · Attempts {{ item.attempts }} · {{ item.last_error }}</p>
-    {% if item.provider_id %}<p>Accepted by SES {{ item.sent_at }} UTC · {{ item.provider_id }}</p>{% endif %}
+<section class="panel pad">
+    <div class="row"><h2>{{ item.subject }}</h2><span class="badge {{ item.status }}">{{ item.get_status_display }}</span></div>
+    <dl class="facts">
+        <dt>Application</dt><dd>{{ item.application }}</dd>
+        <dt>Email ID</dt><dd><code>{{ item.pk }}</code> <button class="plain copy" aria-label="Copy ID"><i class="icon-copy"></i></button></dd>
+        <dt>From</dt><dd>{{ item.sender }}</dd>
+        <dt>To</dt><dd>{{ item.to|join:", " }}</dd>
+        {% if item.reply_to %}<dt>Reply to</dt><dd>{{ item.reply_to }}</dd>{% endif %}
+        {% if item.cc %}<dt>CC</dt><dd>{{ item.cc|join:", " }}</dd>{% endif %}
+        {% if item.bcc %}<dt>BCC</dt><dd>{{ item.bcc|join:", " }}</dd>{% endif %}
+        <dt>Created</dt><dd>{{ item.created_at }} UTC</dd>
+        <dt>Updated</dt><dd>{{ item.updated_at }} UTC · {{ item.attempts }} attempt{{ item.attempts|pluralize }}</dd>
+        {% if item.provider_id %}<dt>SES acceptance</dt><dd>{{ item.sent_at }} UTC · {{ item.provider_id }}</dd>{% endif %}
+        {% if item.last_error %}<dt>Last error</dt><dd class="danger">{{ item.last_error }}</dd>{% endif %}
+    </dl>
     {% if item.status == 'failed' %}
-    <form method="post">{% csrf_token %}<button>Retry email</button></form>
+    <form method="post">{% csrf_token %}<button class="btn">Retry email</button></form>
     {% elif item.status == 'unknown' %}<p>Verify acceptance with SES before submitting another message.</p>{% endif %}
-</c-ui.card>
-{% if item.text %}<c-ui.card><h2>Plain text</h2><pre class="whitespace-pre-wrap">{{ item.text }}</pre></c-ui.card>{% endif %}
+</section>
+{% if item.text %}<section class="panel pad"><h2>Plain text</h2><pre class="whitespace-pre-wrap">{{ item.text }}</pre></section>{% endif %}
 {% if item.html %}
-<c-ui.card>
+<section class="panel pad">
     <h2>HTML preview</h2>
-    <iframe class="h-96 w-full" title="Isolated email preview" sandbox="" referrerpolicy="no-referrer"
+    <iframe class="h-96 w-full bg-white mt-4 rounded-lg" title="Isolated email preview" sandbox="" referrerpolicy="no-referrer"
         srcdoc="&lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'&quot;&gt;{{ item.html|force_escape }}"></iframe>
-</c-ui.card>
+</section>
 {% endif %}
 {% endblock %}

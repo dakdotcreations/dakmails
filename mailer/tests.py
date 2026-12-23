@@ -291,3 +291,54 @@ class ConcurrentTests(TransactionTestCase):
                 finish.set()
             self.assertTrue(first.result())
             send.assert_called_once()
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+class ConsoleTests(TestCase):
+    def setUp(self):
+        from allauth.account.models import EmailAddress
+
+        self.user = get_user_model().objects.create(email='operator@example.org', is_staff=True)
+        EmailAddress.objects.create(user=self.user, email=self.user.email, primary=True, verified=True)
+
+    def test_guide_and_filters(self):
+        self.assertEqual(self.client.get('/docs/').status_code, 302)
+        self.client.force_login(self.user, backend='django.contrib.auth.backends.ModelBackend')
+        self.assertContains(self.client.get('/docs/'), 'DAKDOT_API_KEY')
+        self.assertContains(self.client.get('/'), 'Send your first email')
+        app = Application.objects.create(name='Demo')
+        Email.objects.create(application=app, subject='Login code', to=['contact@example.org'])
+        self.assertContains(self.client.get('/emails/?q=contact'), 'Login code')
+        self.assertNotContains(self.client.get('/emails/?q=missing'), 'Login code')
+        self.assertEqual(len(self.client.get('/?days=7').context['series']), 7)
+        self.assertEqual(len(self.client.get('/?days=999').context['series']), 14)
+
+    def test_no_passwordless_email_without_enrollment(self):
+        from django.core import mail
+        from django.urls import reverse
+
+        response = self.client.post(reverse('account_request_login_code'), {'email': self.user.email})
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(mail.outbox)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_passwordless_login_requires_both_codes(self):
+        from allauth.mfa.totp.internal import auth
+        from django.core import mail
+        from django.urls import reverse
+
+        secret = auth.generate_totp_secret()
+        auth.TOTP.activate(self.user, secret)
+        with patch('mailer.adapter.InternalAdapter.generate_login_code', return_value='ABC123'):
+            response = self.client.post(reverse('account_request_login_code'), {'email': self.user.email})
+        self.assertRedirects(response, reverse('account_confirm_login_code'))
+        self.assertIn('ABC123', mail.outbox[0].body)
+        response = self.client.post(reverse('account_confirm_login_code'), {'code': 'ABC123'})
+        self.assertRedirects(response, reverse('mfa_authenticate'))
+        self.assertNotIn('_auth_user_id', self.client.session)
+        self.client.post(reverse('mfa_authenticate'), {'code': 'invalid'})
+        self.assertNotIn('_auth_user_id', self.client.session)
+        counter = next(auth.yield_hotp_counters_from_time())
+        code = auth.format_hotp_value(auth.hotp_value(secret, counter))
+        self.assertRedirects(self.client.post(reverse('mfa_authenticate'), {'code': code}), '/')
+        self.assertEqual(self.client.session['_auth_user_id'], str(self.user.pk))

@@ -6,7 +6,7 @@
             <div class="mb-8">
                 <h1 class="text-2xl font-bold text-slate-900">{% trans "Remove Passkey" %}</h1>
                 <p class="mt-1 text-slate-600">
-                    {% blocktrans with name=object.name|default:"this passkey" %}Are you sure you want to remove "{{ name }}"?{% endblocktrans %}
+                    {% blocktrans with name=object.wrap.name|default:"this passkey" %}Are you sure you want to remove "{{ name }}"?{% endblocktrans %}
                 </p>
             </div>
 

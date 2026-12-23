@@ -1,88 +1,37 @@
-{% load i18n %}
-{% load allauth account %}
-
 <c-layout.base>
-    <div class="grid place-content-center h-screen">
-        <c-ui.card class="w-8/10 sm:min-w-md grid">
-            <h2>DakDot Mail · {% trans "Sign In" %}</h2>
-        
-            <!-- Standard Password Form -->
-            <form method="post" action="{% url 'account_login' %}" class="grid gap-4">
-                {% csrf_token %}
-                {{ form.non_field_errors }}
-                <c-ui.field>
-                    <c-ui.label for="{{ form.login.id_for_label }}">
-                        {{ form.login.label }}
-                    </c-ui.label>
-        
-                    <c-ui.input
-                        type="{{ form.login.field.widget.input_type|default:'text' }}"
-                        name="{{ form.login.name }}"
-                        id="{{ form.login.id_for_label }}"
-                        value="{{ form.login.value|default:'' }}"
-                        placeholder="{{ form.login.field.widget.attrs.placeholder|default:'' }}"
-                        required="{{ form.login.field.required }}"
-                    />
-        
-                    {% if form.login.errors %}
-                        <c-ui.error>{{ form.login.errors.0 }}</c-ui.error>
-                    {% endif %}
-        
-                    {% if form.login.help_text %}
-                        <c-ui.description>{{ form.login.help_text }}</c-ui.description>
-                    {% endif %}
-                </c-ui.field>
-                <c-ui.field>
-                    <c-ui.label for="{{ form.password.id_for_label }}">
-                        {{ form.password.label }}
-                    </c-ui.label>
-        
-                    <c-ui.input
-                        type="{{ form.password.field.widget.input_type|default:'text' }}"
-                        name="{{ form.password.name }}"
-                        id="{{ form.password.id_for_label }}"
-                        placeholder="{{ form.password.field.widget.attrs.placeholder|default:'' }}"
-                        required="{{ form.password.field.required }}"
-                    />
-        
-                    {% if form.password.errors %}
-                        <c-ui.error>{{ form.password.errors.0 }}</c-ui.error>
-                    {% endif %}
-        
-                    {% if form.password.help_text %}
-                        <c-ui.description>{{ form.password.help_text }}</c-ui.description>
-                    {% endif %}
-                </c-ui.field>
-                <c-ui.field>
-                    <c-ui.checkbox
-                        name="{{ form.remember.name }}"
-                        id="{{ form.remember.id_for_label }}"
-                        label="{{ form.remember.label }}"
-                    />
-        
-                    {% if form.remember.errors %}
-                        <c-ui.error>{{ form.remember.errors.0 }}</c-ui.error>
-                    {% endif %}
-        
-                    {% if form.remember.help_text %}
-                        <c-ui.description>{{ form.remember.help_text }}</c-ui.description>
-                    {% endif %}
-                </c-ui.field>
-                <c-ui.button variant="primary" type="submit">{% trans "Log In with Password" %}</c-ui.button>
+<div class="login-shell">
+    <div class="login-left">
+        <c-brand />
+        <main class="login-form">
+            <h1>Welcome back</h1>
+            <p>Sign in to your DakDot Mail workspace.</p>
+            <form method="post" class="form-stack">
+                {% csrf_token %}{{ redirect_field }}{{ form.non_field_errors }}
+                <div><label for="id_login">Email address</label><input type="email" name="login" id="id_login" placeholder="you@company.com" value="{{ form.login.value|default:'' }}" autocomplete="username webauthn" required>{{ form.login.errors }}</div>
+                <div>
+                    <div class="row"><label for="id_password">Password</label><a href="{% url 'account_reset_password' %}">Forgot password?</a></div>
+                    <div class="password" x-data="{ reveal: false }">
+                        <input type="password" :type="reveal ? 'text' : 'password'" name="password" id="id_password" placeholder="Enter your password" autocomplete="current-password" required>
+                        <button class="plain" type="button" :aria-label="reveal ? 'Hide password' : 'Show password'" @click="reveal = !reveal"><i :class="reveal ? 'icon-eye-off' : 'icon-eye'"></i></button>
+                    </div>{{ form.password.errors }}
+                </div>
+                {% if form.remember %}<label>{{ form.remember }} Remember me</label>{% endif %}
+                <button class="btn primary">Sign in<i class="icon-arrow-right"></i></button>
             </form>
-        
-            {% if PASSKEY_LOGIN_ENABLED %}
-            <h3 class="sr-only">{% trans "Or use a Passkey" %}</h3>
-
-            <c-ui.button type="submit" form="mfa_login" id="passkey_login">
-                {% trans "Sign in with a Passkey" %}
-            </c-ui.button>
-            {% endif %}
-        </c-ui.card>
+            <div class="divider">or continue without a password</div>
+            <div class="login-options">
+                {% if PASSKEY_LOGIN_ENABLED %}<button class="btn" type="button" form="mfa_login" id="passkey_login"><i class="icon-fingerprint"></i>Passkey</button>{% endif %}
+                <a class="btn" href="{% url 'account_request_login_code' %}{% if request.GET.next %}?next={{ request.GET.next|urlencode }}{% endif %}"><i class="icon-smartphone"></i>Authenticator</a>
+            </div>
+            <p data-auth-error hidden role="alert"></p>
+        </main>
+        <footer><i class="icon-lock-keyhole"></i> Administrator access only</footer>
     </div>
-
-    {{ block.super }}
-    {% if PASSKEY_LOGIN_ENABLED %}
-        {% include "mfa/webauthn/snippets/login_script.html" with button_id="passkey_login" %}
-    {% endif %}
+    <div class="art" aria-hidden="true">
+        <div class="art-label">01 &nbsp; / &nbsp; TRANSACTIONAL EMAIL</div>
+        {% include "account/envelope.svg" %}
+        <div class="art-caption">DakDot <span>/</span> Mail</div>
+    </div>
+</div>
+{% if PASSKEY_LOGIN_ENABLED %}{% include "mfa/webauthn/snippets/login_script.html" %}{% endif %}
 </c-layout.base>

@@ -1,27 +1,30 @@
 {% extends 'mailer/base.html' %}
+{% block subtitle %}<p>Verify your sending identities with Amazon SES.</p>{% endblock %}
 {% block content %}
-<c-ui.card>
-    <form method="post" class="bar">{% csrf_token %}
-        {{ form.as_div }}
-        <button class="primary" name="action" value="add">Add domain</button>
-    </form>
-</c-ui.card>
+<form method="post" class="panel pad filters">{% csrf_token %}
+    <div><label for="id_name">Domain name</label>{{ form.name.errors }}<input required id="id_name" name="name" maxlength="253" placeholder="example.com" value="{{ form.name.value|default:'' }}"></div>
+    {{ form.non_field_errors }}
+    <button class="btn primary" name="action" value="add"><i class="icon-plus"></i>Add domain</button>
+</form>
 {% for domain in domains %}
-<c-ui.card>
-    <h2>{{ domain.name }}</h2>
-    <p>{{ domain.enabled|yesno:"Enabled,Disabled" }} · {{ domain.verification }} · Checked {{ domain.checked_at }} UTC</p>
-    <details class="my-4">
+<section class="panel pad">
+    <div class="row">
+        <div class="bar"><i class="icon-globe tile"></i><h2>{{ domain.name }}</h2><span class="badge {% if domain.verified %}sent{% else %}queued{% endif %}">{{ domain.verification|lower|capfirst }}</span>{% if not domain.enabled %}<span class="badge">Disabled</span>{% endif %}</div>
+        <form method="post" class="bar">{% csrf_token %}
+            <input type="hidden" name="id" value="{{ domain.pk }}">
+            <button class="btn" name="action" value="refresh"><i class="icon-refresh-cw"></i>Refresh</button>
+            <button class="btn" name="action" value="toggle">{{ domain.enabled|yesno:"Disable,Enable" }}</button>
+            <button class="btn danger" name="action" value="remove" aria-label="Remove {{ domain.name }}" title="Remove domain" onclick="return confirm('Delete this identity from SES and remove all assignments?')"><i class="icon-trash-2"></i></button>
+        </form>
+    </div>
+    <p>{% if domain.checked_at %}Last checked {{ domain.checked_at }} UTC{% else %}Not checked yet{% endif %}</p>
+    <details>
         <summary>DNS verification records</summary>
         {% for name,target in domain.records %}
-        <p class="py-2 font-mono">CNAME {{ name }} → {{ target }}</p>
-        {% empty %}No Easy DKIM records returned by SES.{% endfor %}
+        <dl class="facts"><dt>CNAME</dt><dd><code>{{ name }}</code> <button class="copy plain" type="button" aria-label="Copy record name"><i class="icon-copy"></i></button></dd>
+        <dt>Target</dt><dd><code>{{ target }}</code> <button class="copy plain" type="button" aria-label="Copy target"><i class="icon-copy"></i></button></dd></dl>
+        {% empty %}<p>No Easy DKIM records returned by SES.</p>{% endfor %}
     </details>
-    <form method="post" class="bar">{% csrf_token %}
-        <input type="hidden" name="id" value="{{ domain.pk }}">
-        <button name="action" value="refresh">Refresh status</button>
-        <button name="action" value="toggle">{{ domain.enabled|yesno:"Disable,Enable" }}</button>
-        <button name="action" value="remove" onclick="return confirm('Delete this identity from SES and remove all assignments?')">Remove</button>
-    </form>
-</c-ui.card>
-{% empty %}<p>Add your first sending domain to get DNS instructions.</p>{% endfor %}
+</section>
+{% empty %}<div class="empty panel"><i class="icon-globe"></i><h2>No domains yet</h2><p>Add a domain above to get its DNS records.</p></div>{% endfor %}
 {% endblock %}

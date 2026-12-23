@@ -36,17 +36,17 @@ Sign in at http://localhost:8000/ with the staff email and password. Public sign
 
 ## REST API
 
-Set `DAKDOT_URL` to your origin without a trailing slash and `DAKDOT_KEY` to the application's key. Replace the sender with a verified address on an assigned domain.
+Set `DAKDOT_URL` to your origin without a trailing slash and `DAKDOT_API_KEY` to the application's key. Replace the sender with a verified address on an assigned domain.
 
 ```sh
 curl -i "$DAKDOT_URL/api/v1/emails" \
-  -H "Authorization: Bearer $DAKDOT_KEY" \
+  -H "Authorization: Bearer $DAKDOT_API_KEY" \
   -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: welcome-42' \
   -d '{"from":"Scholar <info@example.org>","to":["success@simulator.amazonses.com"],
        "subject":"Welcome","text":"Welcome aboard.","html":"<h1>Welcome aboard.</h1>"}'
 
-curl "$DAKDOT_URL/api/v1/emails/$EMAIL_ID" -H "Authorization: Bearer $DAKDOT_KEY"
+curl "$DAKDOT_URL/api/v1/emails/$EMAIL_ID" -H "Authorization: Bearer $DAKDOT_API_KEY"
 ```
 
 Use the UUID from HTTP 202 (`{"id":"…","status":"queued"}`) as `EMAIL_ID`. The GET response includes recipients, timestamps, attempts, provider ID and error code. Other applications receive 404.
@@ -77,7 +77,7 @@ Create **Postgres**, **web** and **worker** in one project and region. Connect b
 Leave the web start and pre-deploy command overrides empty. The Dockerfile builds Vite assets during image creation. On each web start it runs `migrate --noinput` and `collectstatic --noinput` using runtime credentials. Either failure prevents Gunicorn from starting. Keep one web replica during migrations. For concurrent web rollouts, move migrations to a single release task first.
 
 1. Set `DATABASE_URL=${{Postgres.DATABASE_URL}}` on both services, adjusting the resource name if needed. Use the private address. Enable backups, test restoring them and restrict production access. PostgreSQL contains recipient details and complete email bodies, including login codes. Set a retention and purge policy before accepting sensitive mail.
-2. Share a strong `SECRET_KEY`, `DEBUG=False`, `DEFAULT_FROM_EMAIL`, `AWS_REGION`, `ALLOWED_HOSTS=mail.example.org,healthcheck.railway.app` and `CSRF_TRUSTED_ORIGINS=https://mail.example.org`. Replace the example domain with your HTTPS origin and include any generated web hostname you use. Put the public hostname first for passkeys. Add the separate AWS credentials above as service variables. Never commit secrets.
+2. Share a strong `SECRET_KEY`, `DEBUG=False`, `DEFAULT_FROM_EMAIL`, `AWS_REGION`, `ALLOWED_HOSTS=mail.example.org,healthcheck.railway.app` and `CSRF_TRUSTED_ORIGINS=https://mail.example.org`. Replace the example domain with your HTTPS origin and include any generated web hostname you use. Register and use passkeys on the same public hostname. Add the separate AWS credentials above as service variables. Never commit secrets.
 3. Start with one replica each and disable sleeping for both. Keep the worker continuously running. A sleeping worker cannot wake itself using PostgreSQL. Use the configured 45-second [shutdown window](https://docs.railway.com/deployments/deployment-teardown) for in-flight sends. The worker has no cron schedule. Remove old external queue consumers and recovery schedules before cutover.
 4. Deploy web first so migrations finish. Assign only web a domain. Check `GET /healthz` for HTTP 200. In a Railway SSH session on web, run `.venv/bin/python manage.py createsuperuser`. Sign in, enable MFA and update the Django Sites hostname under /admin/.
 5. Deploy worker and look for `Email worker listening on PostgreSQL.` in its logs. Register a domain and app, then run the SES simulator request above. Confirm one provider ID, including after repeating the same idempotency key. Alert on old queued messages, unknown results and worker restarts. A healthy web probe alone does not establish that mail is being processed.
@@ -91,3 +91,11 @@ Use [Docker Compose](https://coolify.io/docs/knowledge-base/docker/compose) with
 The worker runs the same command on both hosts. Docker restarts it after crashes with `unless-stopped`. Additional workers can share the database, subject to available RAM, database connections and SES quotas. A single VPS failure can stop web, worker and database together. Monitor disk space, memory, queue age and backup health. Keep encrypted off-site backups and test recovery.
 
 For a database move, pause submissions, drain queued mail and stop the Railway worker. Back up PostgreSQL with `pg_dump -Fc`, restore into an empty database with `pg_restore --no-owner --no-acl`, and verify row counts. Preserve SECRET_KEY and the public hostname. Never run senders against both copies. Start Coolify, test one simulator send, switch traffic and resume clients. Keep the old stack stopped. Reconcile any new submissions before rolling back to an older copy.
+
+## Administrator sign-in
+
+Use the same HTTPS hostname for enrollment and sign-in. Confirm your address under Account → Email addresses. Configure SES for DEFAULT_FROM_EMAIL first. Under Security, register a passkey with passwordless sign-in checked, or enroll your authenticator app by scanning the QR code and confirming a time-based code. Store recovery codes offline.
+
+Choose Passkey on the login screen to use your device directly. Choose Authenticator to enter an emailed code followed by your enrolled authenticator code. The second flow requires verified staff email, active TOTP enrollment and working account email delivery. Password and MFA sign-in remain available.
+
+The staff-only API guide at `/docs/` contains setup instructions, copyable examples and response troubleshooting. Applications call the REST endpoints from a trusted backend with an application key, independently of the dashboard login.

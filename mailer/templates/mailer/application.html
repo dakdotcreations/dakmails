@@ -1,27 +1,28 @@
 {% extends 'mailer/base.html' %}
+{% block subtitle %}{% if app %}<p>{{ app.pk }}</p>{% endif %}{% endblock %}
+{% block actions %}<a href="{% url 'mail:applications' %}" class="btn"><i class="icon-arrow-left"></i>Applications</a>{% endblock %}
 {% block content %}
 {% if token %}
-<c-ui.card><h2>Copy this key now. It will only appear once.</h2><code>{{ token }}</code></c-ui.card>
+<section class="panel pad secret"><h2>Copy your new key now</h2><p>You won't be able to view it again.</p><div><code>{{ token }}</code> <button class="plain copy" aria-label="Copy API key"><i class="icon-copy"></i></button></div></section>
 {% endif %}
-<c-ui.card>
-    <form method="post" class="grid gap-4">{% csrf_token %}
-        {{ form.as_div }}
-        <button class="primary">Save application</button>
-    </form>
-</c-ui.card>
+<form method="post" class="panel pad form-stack">{% csrf_token %}
+    <h2>Application settings</h2>
+    {{ form.as_div }}
+    {% if not form.domains.field.queryset %}<a class="link" href="{% url 'mail:domains' %}">Add a domain before saving this application →</a>{% endif %}
+    <button class="btn primary">Save application</button>
+</form>
 {% if app %}
-<h2>API keys</h2>
-<p class="text-muted">Application ID · {{ app.pk }}</p>
-<form method="post">{% csrf_token %}<button name="action" value="issue">Generate key</button></form>
+<p>Use a separate key per environment. <a class="link" href="{% url 'mail:docs' %}">Integration instructions →</a></p>
+<div class="row"><h2>API keys</h2><form method="post">{% csrf_token %}<button class="btn" name="action" value="issue"><i class="icon-plus"></i>Generate key</button></form></div>
+<section class="panel">
 {% for key in app.keys.all %}
-<c-ui.card>
-    <form method="post" class="bar">{% csrf_token %}
-        <code>{{ key.prefix }}…</code>
-        Created {{ key.created_at }} · Last used {{ key.last_used|default:"Never" }}
+    <form method="post" class="app-row">{% csrf_token %}
+        <i class="icon-key-round tile"></i>
+        <div><code>{{ key.prefix }}…</code><p>Created {{ key.created_at }} · Last used {{ key.last_used|default:"Never" }}</p></div>
         <input type="hidden" name="key" value="{{ key.pk }}">
-        {% if key.revoked_at %}Revoked{% else %}<button name="action" value="revoke">Revoke</button>{% endif %}
+        {% if key.revoked_at %}<span class="badge">Revoked</span>{% else %}<button class="btn danger" name="action" value="revoke" onclick="return confirm('Revoke this key immediately?')">Revoke</button>{% endif %}
     </form>
-</c-ui.card>
-{% endfor %}
+{% empty %}<div class="empty"><i class="icon-key-round"></i><p>No keys issued yet.</p></div>{% endfor %}
+</section>
 {% endif %}
 {% endblock %}

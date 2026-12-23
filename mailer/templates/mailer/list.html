@@ -1,15 +1,22 @@
-<div class="overflow-x-auto rounded-box border border-ink-200 bg-white">
-<table class="w-full text-left">
-    <thead><tr><th>Subject</th><th>To</th><th>Application</th><th>Status</th><th>Created (UTC)</th></tr></thead>
-    <tbody>
-        {% for item in items %}
-        <tr>
-            <td><a href="{% url 'mail:detail' item.pk %}">{{ item.subject|truncatechars:55 }}</a></td>
-            <td>{{ item.to|join:", "|truncatechars:45 }}</td><td>{{ item.application }}</td>
-            <td><span class="badge {{ item.status }}">{{ item.get_status_display }}</span></td>
-            <td class="whitespace-nowrap">{{ item.created_at|date:"M j, H:i" }}</td>
-        </tr>
-        {% empty %}<tr><td colspan="5">No emails found.</td></tr>{% endfor %}
-    </tbody>
-</table>
+<div class="panel ledger">
+    {% if items %}
+    <table>
+        <thead><tr><th>Subject</th><th>Recipient</th><th>Status</th><th>Application</th><th>Created · UTC</th></tr></thead>
+        <tbody>
+            {% for item in items %}
+            <tr>
+                <td><a href="{% url 'mail:detail' item.pk %}"><i class="icon-mail"></i>{{ item.subject }}</a></td>
+                <td>{{ item.to|join:", " }}</td>
+                <td><span class="badge {{ item.status }}">{{ item.get_status_display }}</span></td>
+                <td>{{ item.application }}</td>
+                <td>{{ item.created_at|date:"M j, H:i" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="empty"><i class="icon-inbox"></i><h2>No emails found</h2>
+        {% if request.GET %}<a href="{% url 'mail:emails' %}">Clear filters</a>{% else %}<p>Your latest submissions will appear here.</p>{% endif %}
+    </div>
+    {% endif %}
 </div>

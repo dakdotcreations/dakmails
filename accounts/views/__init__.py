@@ -18,6 +18,7 @@ class ProfileView(LoginRequiredMixin, View):
         )
         context = {
             "user": user,
+            "title": "Account",
             "email_addresses": email_addresses,
         }
         return render(request, "accounts/profile.html", context)

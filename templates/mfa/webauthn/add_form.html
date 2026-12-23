@@ -1,60 +1,19 @@
-{% load i18n static %}
-
 <c-layout.auth>
-    <main class="mx-auto max-w-md px-4 py-12">
-        <c-ui.card>
-            <div class="mb-8">
-                <h1 class="text-2xl font-bold text-slate-900">{% trans "Add a Passkey" %}</h1>
-                <p class="mt-1 text-slate-600">{% trans "Register a passkey or security key for passwordless sign in." %}</p>
-            </div>
-
-            <form id="webauthn_add_form" method="post" action="{% url 'mfa_add_webauthn' %}" class="grid gap-4">
-                {% csrf_token %}
-                <c-ui.field>
-                    <c-ui.label for="{{ form.name.id_for_label }}">
-                        {{ form.name.label }}
-                    </c-ui.label>
-                    <c-ui.input type="text" name="{{ form.name.name }}" id="{{ form.name.id_for_label }}" placeholder="{% trans 'e.g. My Phone' %}" />
-                    {% if form.name.errors %}
-                        <c-ui.error>{{ form.name.errors.0 }}</c-ui.error>
-                    {% endif %}
-                </c-ui.field>
-
-                {% if form.passwordless %}
-                <c-ui.field>
-                    <c-ui.checkbox name="{{ form.passwordless.name }}" id="{{ form.passwordless.id_for_label }}" label="{{ form.passwordless.label }}" />
-                    {% if form.passwordless.help_text %}
-                        <c-ui.description>{{ form.passwordless.help_text }}</c-ui.description>
-                    {% endif %}
-                </c-ui.field>
-                {% endif %}
-
-                {{ form.credential }}
-                {% if form.credential.errors %}
-                    <c-ui.error>{{ form.credential.errors.0 }}</c-ui.error>
-                {% endif %}
-
-                <c-ui.button type="button" id="webauthn_add_btn">{% trans "Register Passkey / Security Key" %}</c-ui.button>
-            </form>
-
-            <a href="{% url 'mfa_list_webauthn' %}">
-                <c-ui.button variant="text">{% trans "Cancel" %}</c-ui.button>
-            </a>
-        </c-ui.card>
-    </main>
-
-    {{ js_data|json_script:"js_data" }}
-    <script src="{% static 'mfa/js/webauthn-json.js' %}"></script>
-    <script src="{% static 'mfa/js/webauthn.js' %}"></script>
-    <script>
-        document.getElementById('webauthn_add_btn').addEventListener('click', function () {
-            allauth.webauthn.forms.addForm({
-                ids: {
-                    add: 'webauthn_add_btn',
-                    credential: '{{ form.credential.auto_id }}',
-                    data: 'js_data'
-                }
-            })
-        });
-    </script>
+<main class="panel pad form-stack">
+    <h1>Add a passkey</h1>
+    <p>Use your device PIN, fingerprint or face to sign in on this domain.</p>
+    <form method="post" class="form-stack">{% csrf_token %}
+        {{ form.non_field_errors }}
+        <div>{{ form.name.label_tag }}{{ form.name }}{{ form.name.errors }}</div>
+        {% if form.passwordless %}<label><input type="checkbox" id="{{ form.passwordless.auto_id }}" name="passwordless" checked> Allow passwordless sign-in</label>{% endif %}
+        {{ form.credential }}{{ form.credential.errors }}
+        <button class="btn primary" id="mfa_webauthn_add" type="button">Register passkey</button>
+    </form>
+    <a href="{% url 'mfa_list_webauthn' %}">Cancel</a>
+</main>
+{% include "mfa/webauthn/snippets/scripts.html" %}
+{{ js_data|json_script:"js_data" }}
+<script data-allauth-onload="allauth.webauthn.forms.addForm" type="application/json">
+{"ids":{"add":"mfa_webauthn_add","passwordless":"{{ form.passwordless.auto_id }}","credential":"{{ form.credential.auto_id }}","data":"js_data"}}
+</script>
 </c-layout.auth>

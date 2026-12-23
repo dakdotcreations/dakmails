@@ -1,21 +1,47 @@
 <c-layout.base>
-    <div class="console">
-        <header>
-            <div class="wrap flex items-center justify-between gap-4">
-                <a class="brand" href="/"><i class="icon icon-mail"></i> DakDot Mail</a>
-                <a href="{% url 'accounts:profile' %}">Account ↗</a>
-            </div>
-            <nav class="wrap flex gap-5 overflow-x-auto">
-                <a href="/">Overview</a>
-                <a href="{% url 'mail:domains' %}">Domains</a>
-                <a href="{% url 'mail:applications' %}">Applications</a>
-                <a href="{% url 'mail:emails' %}">Emails</a>
-            </nav>
+{% with route=request.resolver_match.url_name %}
+<div class="console" x-data="{ open: false }" @keydown.escape.window="open = false">
+    <button class="shade" x-show="open" x-cloak @click="open=false" aria-label="Close navigation"></button>
+    <aside id="sidebar" :class="{ 'visible-nav': open }">
+        <c-brand />
+        <nav aria-label="Workspace">
+            <small>Workspace</small>
+            <a href="/" {% if route == 'overview' %}aria-current="page"{% endif %}><i class="icon-layout-dashboard"></i>Overview</a>
+            <a href="{% url 'mail:emails' %}" {% if route == 'emails' or route == 'detail' %}aria-current="page"{% endif %}><i class="icon-mail"></i>Emails</a>
+            <a href="{% url 'mail:domains' %}" {% if route == 'domains' %}aria-current="page"{% endif %}><i class="icon-globe"></i>Domains</a>
+            <a href="{% url 'mail:applications' %}" {% if route == 'application' or route == 'applications' %}aria-current="page"{% endif %}><i class="icon-blocks"></i>Applications</a>
+            <a href="{% url 'mail:docs' %}" {% if route == 'docs' %}aria-current="page"{% endif %}><i class="icon-book-open"></i>API guide</a>
+            <small>Settings</small>
+            <a href="{% url 'accounts:profile' %}" {% if route == 'profile' %}aria-current="page"{% endif %}><i class="icon-user-round"></i>Account</a>
+            <a href="{% url 'mfa_index' %}"><i class="icon-shield-check"></i>Security</a>
+        </nav>
+        <div class="identity">
+            <a href="{% url 'accounts:profile' %}" class="avatar">{{ user.email|first|upper }}</a>
+            <div><b>{{ user.email }}</b><span>Administrator</span></div>
+            <form action="{% url 'account_logout' %}" method="post">{% csrf_token %}<button class="plain" aria-label="Sign out" title="Sign out"><i class="icon-log-out"></i></button></form>
+        </div>
+    </aside>
+    <div class="workspace">
+        <header class="toolbar">
+            <button class="plain menu" @click="open=true" aria-controls="sidebar" :aria-expanded="open" aria-label="Open navigation"><i class="icon-menu"></i></button>
+            <a href="/" class="crumb">Workspace</a><i class="icon-chevron-right"></i>
+            <span>{{ title }}</span>
+            <form action="{% url 'mail:emails' %}" class="quick" role="search">
+                <i class="icon-search"></i>
+                <input name="q" aria-label="Search emails" placeholder="Search emails" maxlength="200" type="search" x-ref="quick" @keydown.window.ctrl.k.prevent="$refs.quick.focus()" @keydown.window.meta.k.prevent="$refs.quick.focus()">
+                <kbd>Ctrl K</kbd>
+            </form>
+            <a class="plain mobile-search" href="{% url 'mail:emails' %}#id_q" aria-label="Search emails"><i class="icon-search"></i></a>
         </header>
-        <main class="wrap grid gap-5 py-8">
-            <h1 class="text-2xl font-semibold tracking-tight">{{ title }}</h1>
-            {% for message in messages %}<p role="alert">{{ message }}</p>{% endfor %}
+        <main class="desk">
+            <div class="pagehead">
+                <div><h1>{{ title }}</h1>{% block subtitle %}{% endblock %}</div>
+                {% block actions %}{% endblock %}
+            </div>
+            {% for message in messages %}<p class="notice {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
             {% block content %}{% endblock %}
         </main>
     </div>
+</div>
+{% endwith %}
 </c-layout.base>

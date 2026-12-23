@@ -1,0 +1,75 @@
+{% extends 'mailer/base.html' %}
+{% block subtitle %}<p>Connect your application's backend to DakDot Mail.</p>{% endblock %}
+{% block content %}
+<section class="panel pad guide">
+    <h2>Before you send</h2>
+    <ol>
+        <li><a href="{% url 'mail:domains' %}">Add your domain</a>. Publish the CNAME records in DNS, refresh verification and keep sending enabled.</li>
+        <li><a href="{% url 'mail:applications' %}">Create an active application</a> and assign the verified domain. Open the application and select Generate key.</li>
+        <li>Store the one-time key as <code>DAKDOT_API_KEY</code> in the calling server’s secrets. Keep it out of browser code, logs and Git. Set <code>DAKDOT_URL</code> to <code>{{ origin }}</code>.</li>
+    </ol>
+</section>
+<section class="panel pad guide">
+    <h2><span class="badge sent">POST</span> /api/v1/emails</h2>
+    <p>Replace the example sender with an assigned domain. This example targets the SES success simulator. Use a unique idempotency key for each logical email and reuse it on retries.</p>
+    <div class="snippet"><button type="button" class="plain" data-snippet aria-label="Copy send request"><i class="icon-copy"></i></button>
+<pre>curl "$DAKDOT_URL/api/v1/emails" \
+  -H "Authorization: Bearer $DAKDOT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: welcome-42" \
+  -d '{
+    "from": "Team &lt;hello@example.org&gt;",
+    "to": ["success@simulator.amazonses.com"],
+    "subject": "Welcome",
+    "text": "Welcome aboard!",
+    "html": "&lt;h1&gt;Welcome aboard!&lt;/h1&gt;"
+  }'</pre></div>
+    <p>Include <code>from</code>, <code>to</code>, <code>subject</code> and at least one of <code>text</code> or <code>html</code>. Both bodies create a multipart message. Only the sender accepts a display name.</p>
+    <p>Use an address or list for <code>to</code>, lists for optional <code>cc</code> and <code>bcc</code>, and a single address for <code>reply_to</code>. Maximum 50 recipients and 1 MiB of JSON.</p>
+    <details>
+        <summary>Python backend example</summary>
+        <p>Install <code>requests</code> in the calling app. Pass in a stable ID from the event that triggered the email. On a timeout, retry with that same ID and payload.</p>
+        <div class="snippet"><button type="button" class="plain" data-snippet aria-label="Copy Python example"><i class="icon-copy"></i></button>
+<pre>import os
+import requests
+
+def send_welcome(recipient, event_id):
+    response = requests.post(
+        os.environ["DAKDOT_URL"] + "/api/v1/emails",
+        headers={
+            "Authorization": "Bearer " + os.environ["DAKDOT_API_KEY"],
+            "Idempotency-Key": f"welcome-{event_id}",
+        },
+        json={
+            "from": "hello@example.org",
+            "to": [recipient],
+            "subject": "Welcome",
+            "text": "Welcome aboard!",
+        },
+        timeout=10,
+    )
+    response.raise_for_status()
+    return response.json()["id"]</pre></div>
+    </details>
+    <h3>202 · Accepted for processing</h3>
+    <pre>{"id":"&lt;email-uuid&gt;","status":"queued"}</pre>
+</section>
+<section class="panel pad guide">
+    <h2><span class="badge processing">GET</span> /api/v1/emails/{id}</h2>
+    <p>Set EMAIL_ID to the returned UUID. Use a key belonging to the same application.</p>
+    <div class="snippet"><button type="button" class="plain" data-snippet aria-label="Copy status request"><i class="icon-copy"></i></button>
+<pre>curl "$DAKDOT_URL/api/v1/emails/$EMAIL_ID" \
+  -H "Authorization: Bearer $DAKDOT_API_KEY"</pre></div>
+    <p>Sent means SES accepted the email. For failed messages, fix the error and retry in Emails. Review unknown outcomes before resubmitting to avoid duplicates.</p>
+    <details><summary>Troubleshoot API responses</summary>
+        <dl class="facts">
+            <dt>400 / 422</dt><dd>Check JSON, required fields and addresses. Idempotency keys accept 1–128 printable ASCII characters without spaces.</dd>
+            <dt>401</dt><dd>Check the bearer token, application status and key revocation.</dd>
+            <dt>403</dt><dd>Check domain assignment, verification and sending status.</dd>
+            <dt>404</dt><dd>Check the UUID and application.</dd>
+            <dt>409</dt><dd>The key was already used for a different payload.</dd>
+            <dt>413</dt><dd>Reduce the request size.</dd>
+        </dl>
+    </details>
+</section>
+{% endblock %}
