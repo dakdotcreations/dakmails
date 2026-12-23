@@ -1,4 +1,4 @@
-# Point DATABASE_URL at a PostgreSQL resource reachable by all three services.
+# Point DATABASE_URL at a PostgreSQL resource reachable by both services.
 x-app: &app
   build: .
   environment: &common-env
@@ -13,15 +13,14 @@ x-app: &app
   stop_grace_period: 45s
 
 services:
-  migrate:
-    <<: *app
-    command: [".venv/bin/python", "manage.py", "migrate", "--noinput"]
-    restart: "no"
   web:
     <<: *app
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", ".venv/bin/python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      start_period: 90s
+      retries: 5
     environment:
       <<: *common-env
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
@@ -32,8 +31,8 @@ services:
   worker:
     <<: *app
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      web:
+        condition: service_healthy
     environment:
       <<: *common-env
       AWS_ACCESS_KEY_ID: ${WORKER_AWS_ACCESS_KEY_ID:?Set the worker key}

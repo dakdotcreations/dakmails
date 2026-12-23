@@ -24,4 +24,5 @@ jobs:
       - name: Test image
         run: |
           docker run --rm --network host -e DATABASE_URL=postgres://postgres:ci@localhost/postgres \
-            -e SECRET_KEY=ci-only -e ALLOWED_HOSTS=testserver dakdot uv run manage.py test
+            -e SECRET_KEY=ci-only -e ALLOWED_HOSTS=testserver dakdot \
+            sh -c '.venv/bin/python manage.py migrate --noinput && .venv/bin/python manage.py collectstatic --noinput && .venv/bin/python manage.py test'

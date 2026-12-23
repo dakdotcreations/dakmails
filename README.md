@@ -71,8 +71,10 @@ Create **Postgres**, **web** and **worker** in one project and region. Connect b
 
 | Service | Config path | Runtime |
 | --- | --- | --- |
-| web | [`/railway.web.toml`](railway.web.toml) | Pre-deploy migrations and optional Blob upload, then Gunicorn on Railway's PORT |
+| web | [`/railway.web.toml`](railway.web.toml) | Docker startup runs migrations, collects static files, then starts Gunicorn on Railway’s PORT |
 | worker | [`/railway.worker.toml`](railway.worker.toml) | Continuous `run_email_worker` command, no public network or HTTP probe |
+
+Leave the web start and pre-deploy command overrides empty. The Dockerfile builds Vite assets during image creation. On each web start it runs `migrate --noinput` and `collectstatic --noinput` using runtime credentials. Either failure prevents Gunicorn from starting. Keep one web replica during migrations. For concurrent web rollouts, move migrations to a single release task first.
 
 1. Set `DATABASE_URL=${{Postgres.DATABASE_URL}}` on both services, adjusting the resource name if needed. Use the private address. Enable backups, test restoring them and restrict production access. PostgreSQL contains recipient details and complete email bodies, including login codes. Set a retention and purge policy before accepting sensitive mail.
 2. Share a strong `SECRET_KEY`, `DEBUG=False`, `DEFAULT_FROM_EMAIL`, `AWS_REGION`, `ALLOWED_HOSTS=mail.example.org,healthcheck.railway.app` and `CSRF_TRUSTED_ORIGINS=https://mail.example.org`. Replace the example domain with your HTTPS origin and include any generated web hostname you use. Put the public hostname first for passkeys. Add the separate AWS credentials above as service variables. Never commit secrets.
@@ -80,11 +82,11 @@ Create **Postgres**, **web** and **worker** in one project and region. Connect b
 4. Deploy web first so migrations finish. Assign only web a domain. Check `GET /healthz` for HTTP 200. In a Railway SSH session on web, run `.venv/bin/python manage.py createsuperuser`. Sign in, enable MFA and update the Django Sites hostname under /admin/.
 5. Deploy worker and look for `Email worker listening on PostgreSQL.` in its logs. Register a domain and app, then run the SES simulator request above. Confirm one provider ID, including after repeating the same idempotency key. Alert on old queued messages, unknown results and worker restarts. A healthy web probe alone does not establish that mail is being processed.
 
-WhiteNoise serves the bundled assets by default. No Azure account is required. For optional Azure Blob static hosting set `USE_AZURE=True`, `AZURE_CONNECTION_STRING` and `AZURE_STATIC_CONTAINER` on web only. Use a dedicated container with public read access for static assets only. The pre-deploy static collection uploads the files. No email bodies go there.
+WhiteNoise serves the bundled assets by default. No Azure account is required. For optional Azure Blob static hosting set `USE_AZURE=True`, `AZURE_CONNECTION_STRING` and `AZURE_STATIC_CONTAINER` on web only. Use a dedicated container with public read access for static assets only. The startup static collection uploads the files. No email bodies go there.
 
 ## Moving to Coolify
 
-Use [Docker Compose](https://coolify.io/docs/knowledge-base/docker/compose) with [compose.yaml](compose.yaml) and a separate PostgreSQL resource reachable on the same private network. The file uses WhiteNoise, runs a one-off migration container and starts web and worker after it succeeds. Set the variables from [.env.example](.env.example) in Coolify, including the two WORKER_AWS variables. Set a domain with target port 8000 on web only. Keep PostgreSQL and worker private. Validate locally with `docker compose config -q` after setting the variables.
+Use [Docker Compose](https://coolify.io/docs/knowledge-base/docker/compose) with [compose.yaml](compose.yaml) and a separate PostgreSQL resource reachable on the same private network. The file uses WhiteNoise, starts web and waits for Gunicorn to listen before starting the worker. Set the variables from [.env.example](.env.example) in Coolify, including the two WORKER_AWS variables. Set a domain with target port 8000 on web only. Keep PostgreSQL and worker private. Validate locally with `docker compose config -q` after setting the variables.
 
 The worker runs the same command on both hosts. Docker restarts it after crashes with `unless-stopped`. Additional workers can share the database, subject to available RAM, database connections and SES quotas. A single VPS failure can stop web, worker and database together. Monitor disk space, memory, queue age and backup health. Keep encrypted off-site backups and test recovery.
 
